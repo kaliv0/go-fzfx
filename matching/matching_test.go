@@ -408,6 +408,93 @@ func idxs(m []matching.Matched) []int {
 	return out
 }
 
+func TestInsensitiveFoldLadder(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		hay     string
+		in      string
+		mode    matching.Mode
+		wantPos [2]int
+		wantLen int
+	}{
+		{
+			name:    "ascii mixed contiguous",
+			hay:     "HelloWorld",
+			in:      "helloworld",
+			mode:    matching.ModeCaseInsensitive,
+			wantPos: [2]int{0, 9},
+			wantLen: 1,
+		},
+		{
+			name:    "ascii mixed fuzzy",
+			hay:     "Twinkle Snow",
+			in:      "ink now",
+			mode:    matching.ModeCaseInsensitive,
+			wantPos: [2]int{2, 11},
+			wantLen: 1,
+		},
+		{
+			name:    "ascii already lower",
+			hay:     "helloworld",
+			in:      "hello",
+			mode:    matching.ModeCaseInsensitive,
+			wantPos: [2]int{0, 4},
+			wantLen: 1,
+		},
+		{
+			name:    "non-ascii insensitive fold",
+			hay:     "ÄBCDEF",
+			in:      "äbc",
+			mode:    matching.ModeCaseInsensitive,
+			wantPos: [2]int{0, 2},
+			wantLen: 1,
+		},
+		{
+			name:    "non-ascii already lower",
+			hay:     "äbcdef",
+			in:      "äbc",
+			mode:    matching.ModeCaseInsensitive,
+			wantPos: [2]int{0, 2},
+			wantLen: 1,
+		},
+		{
+			name:    "non-ascii sensitive rejects",
+			hay:     "ÄBCDEF",
+			in:      "äbc",
+			mode:    matching.ModeCaseSensitive,
+			wantLen: 0,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := matching.FindAll(c.in, []string{c.hay}, matching.WithMode(c.mode))
+			if len(got) != c.wantLen {
+				t.Fatalf("len=%d want %d", len(got), c.wantLen)
+			}
+			if c.wantLen == 0 {
+				return
+			}
+			if got[0].Pos != c.wantPos {
+				t.Fatalf("Pos=%v want %v", got[0].Pos, c.wantPos)
+			}
+		})
+	}
+
+	t.Run("folded hay into Calculate", func(t *testing.T) {
+		t.Parallel()
+		opts := []matching.Option{matching.WithMode(matching.ModeCaseInsensitive)}
+		mixed := matching.FindAll("hlwrd", []string{"HelloWorld"}, opts...)
+		lower := matching.FindAll("hlwrd", []string{"helloworld"}, opts...)
+		if diff := cmp.Diff(lower, mixed, cmpopts.IgnoreFields(matching.Matched{}, "Idx"), cmp.AllowUnexported(matching.Matched{})); diff != "" {
+			t.Fatalf("mixed-case fuzzy != prefolded (-lower +mixed):\n%s", diff)
+		}
+	})
+}
+
 func BenchmarkMatch(b *testing.B) {
 	benchSlice := []string{
 		"Lorem ipsum dolor sit amet, consectetuer adipiscing elit",
