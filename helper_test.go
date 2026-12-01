@@ -1,9 +1,11 @@
 package fuzzyfinder
 
 import (
+	"context"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+	runewidth "github.com/mattn/go-runewidth"
 )
 
 func New() *finder {
@@ -154,6 +156,249 @@ func TestNewScreenLayout(t *testing.T) {
 			}
 			if got.itemY(0) != c.item0Y || got.itemY(1) != c.item1Y {
 				t.Fatalf("itemY 0=%d 1=%d, want %d %d", got.itemY(0), got.itemY(1), c.item0Y, c.item1Y)
+			}
+		})
+	}
+}
+
+func TestTruncateRunesToWidth(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		input    string
+		maxWidth int
+		want     string
+	}{
+		{name: "negative clears", input: "abc", maxWidth: -1, want: ""},
+		{name: "ascii fills budget", input: "abcdefg", maxWidth: 5, want: "abcde"},
+		{name: "ascii already fits", input: "abc", maxWidth: 5, want: "abc"},
+		{name: "cjk drops last wide rune", input: "あああ", maxWidth: 5, want: "ああ"},
+		{name: "cjk exact width", input: "ああ", maxWidth: 4, want: "ああ"},
+		{name: "emoji near budget", input: "😀😀", maxWidth: 3, want: "😀"},
+		{name: "mixed old slice over-keeps", input: "abあc", maxWidth: 3, want: "ab"},
+		{name: "zero budget", input: "あ", maxWidth: 0, want: ""},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := truncateRunesToWidth([]rune(c.input), c.maxWidth)
+			if c.maxWidth < 0 {
+				if got != nil {
+					t.Fatalf("truncateRunesToWidth(%q, %d) = %q, want nil", c.input, c.maxWidth, string(got))
+				}
+				return
+			}
+			if string(got) != c.want {
+				t.Fatalf("truncateRunesToWidth(%q, %d) = %q, want %q", c.input, c.maxWidth, string(got), c.want)
+			}
+			if runewidth.StringWidth(string(got)) > c.maxWidth {
+				t.Fatalf("StringWidth(%q) = %d > maxWidth %d", string(got), runewidth.StringWidth(string(got)), c.maxWidth)
+			}
+		})
+	}
+}
+
+func TestInputFitsRune(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		input    string
+		r        rune
+		maxWidth int
+		want     bool
+	}{
+		{name: "ascii fills same budget", input: "abcdef", r: 'g', maxWidth: 7, want: true},
+		{name: "ascii reject past budget", input: "abcdefg", r: 'h', maxWidth: 7, want: false},
+		{name: "cjk near budget reject", input: "ああ", r: 'あ', maxWidth: 5, want: false},
+		{name: "cjk near budget accept", input: "あ", r: 'あ', maxWidth: 5, want: true},
+		{name: "emoji near budget reject", input: "😀", r: '😀', maxWidth: 3, want: false},
+		{name: "emoji exact fit", input: "😀", r: '😀', maxWidth: 4, want: true},
+		{name: "mid insert uses whole width", input: "aあb", r: 'あ', maxWidth: 5, want: false},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := inputFitsRune([]rune(c.input), c.r, c.maxWidth)
+			if got != c.want {
+				t.Fatalf("inputFitsRune(%q, %q, %d) = %v, want %v", c.input, string(c.r), c.maxWidth, got, c.want)
+			}
+		})
+	}
+}
+
+func TestReadKey_inputLineWidth(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		termWidth   int
+		resizeFrom  int
+		input       string
+		x           int
+		keyRune     rune
+		resizeTo    int
+		wantInput   string
+		wantX       int
+		wantCursorX int
+	}{
+		{
+			name:        "cjk insert rejected near budget",
+			termWidth:   8,
+			input:       "ああ",
+			x:           2,
+			keyRune:     'あ',
+			wantInput:   "ああ",
+			wantX:       2,
+			wantCursorX: 4,
+		},
+		{
+			name:        "emoji insert rejected near budget",
+			termWidth:   6,
+			input:       "😀",
+			x:           1,
+			keyRune:     '😀',
+			wantInput:   "😀",
+			wantX:       1,
+			wantCursorX: 2,
+		},
+		{
+			name:        "ascii fills cell budget",
+			termWidth:   10,
+			input:       "abcdef",
+			x:           6,
+			keyRune:     'g',
+			wantInput:   "abcdefg",
+			wantX:       7,
+			wantCursorX: 7,
+		},
+		{
+			name:        "ascii reject past cell budget",
+			termWidth:   10,
+			input:       "abcdefg",
+			x:           7,
+			keyRune:     'h',
+			wantInput:   "abcdefg",
+			wantX:       7,
+			wantCursorX: 7,
+		},
+		{
+			name:        "resize prefix clamp cjk over-keep",
+			resizeFrom:  60,
+			resizeTo:    8,
+			input:       "あああ",
+			x:           3,
+			wantInput:   "ああ",
+			wantX:       2,
+			wantCursorX: 4,
+		},
+		{
+			name:        "resize prefix clamp emoji over-keep",
+			resizeFrom:  60,
+			resizeTo:    6,
+			input:       "😀😀",
+			x:           2,
+			wantInput:   "😀",
+			wantX:       1,
+			wantCursorX: 2,
+		},
+		{
+			name:        "resize prefix clamp mixed over-keep",
+			resizeFrom:  60,
+			resizeTo:    6,
+			input:       "abあc",
+			x:           4,
+			wantInput:   "ab",
+			wantX:       2,
+			wantCursorX: 2,
+		},
+		{
+			name:        "resize negative budget clears",
+			resizeFrom:  60,
+			resizeTo:    2,
+			input:       "abc",
+			x:           3,
+			wantInput:   "",
+			wantX:       0,
+			wantCursorX: 0,
+		},
+		{
+			name:        "mid insert reject keeps prior cursor",
+			termWidth:   8,
+			input:       "aあb",
+			x:           1,
+			keyRune:     'あ',
+			wantInput:   "aあb",
+			wantX:       1,
+			wantCursorX: 1,
+		},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := NewWithMockedTerminal()
+			if err := f.initFinder([]string{"item"}, allMatchedFor([]string{"item"}), defaultOption); err != nil {
+				t.Fatalf("initFinder: %v", err)
+			}
+
+			if c.resizeFrom > 0 {
+				term.SetSize(c.resizeFrom, 10)
+			} else {
+				term.SetSize(c.termWidth, 10)
+			}
+
+			f.stateMu.Lock()
+			f.state.input = []rune(c.input)
+			f.state.x = c.x
+			f.state.cursorX = runewidth.StringWidth(string([]rune(c.input)[:c.x]))
+			f.stateMu.Unlock()
+
+			switch {
+			case c.keyRune != 0:
+				term.SetEventsV2(tcell.NewEventKey(tcell.KeyRune, c.keyRune, tcell.ModNone))
+			case c.resizeTo > 0:
+				term.SetSize(c.resizeTo, 10)
+				if err := term.PostEvent(tcell.NewEventResize(c.resizeTo, 10)); err != nil {
+					t.Fatalf("PostEvent: %v", err)
+				}
+			default:
+				t.Fatal("case needs keyRune or resizeTo")
+			}
+
+			if err := f.readKey(context.Background()); err != nil {
+				t.Fatalf("readKey: %v", err)
+			}
+
+			f.stateMu.RLock()
+			gotInput := string(f.state.input)
+			gotRunes := append([]rune(nil), f.state.input...)
+			gotX := f.state.x
+			gotCursorX := f.state.cursorX
+			f.stateMu.RUnlock()
+
+			if gotInput != c.wantInput {
+				t.Fatalf("input = %q, want %q", gotInput, c.wantInput)
+			}
+			if gotX != c.wantX {
+				t.Fatalf("x = %d, want %d", gotX, c.wantX)
+			}
+			if gotCursorX != c.wantCursorX {
+				t.Fatalf("cursorX = %d, want %d", gotCursorX, c.wantCursorX)
+			}
+			if gotX < 0 || gotX > len(gotRunes) {
+				t.Fatalf("x = %d out of range for input %q", gotX, gotInput)
+			}
+			wantCursorX := runewidth.StringWidth(string(gotRunes[:gotX]))
+			if gotCursorX != wantCursorX {
+				t.Fatalf("cursorX = %d, want prefix StringWidth %d", gotCursorX, wantCursorX)
 			}
 		})
 	}

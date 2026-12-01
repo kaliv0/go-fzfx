@@ -503,6 +503,30 @@ func (f *finder) draw(d time.Duration) {
 	}
 }
 
+// truncateRunesToWidth keeps the longest prefix with per-rune width at most maxWidth.
+// Negative maxWidth returns nil. Walks runes like cursorX - not grapheme Truncate.
+func truncateRunesToWidth(input []rune, maxWidth int) []rune {
+	if maxWidth < 0 {
+		return nil
+	}
+	out := make([]rune, 0, len(input))
+	w := 0
+	for _, r := range input {
+		rw := runewidth.RuneWidth(r)
+		if w+rw > maxWidth {
+			break
+		}
+		out = append(out, r)
+		w += rw
+	}
+	return out
+}
+
+// inputFitsRune reports whether adding r keeps StringWidth at most maxWidth.
+func inputFitsRune(input []rune, r rune, maxWidth int) bool {
+	return runewidth.StringWidth(string(input))+runewidth.RuneWidth(r) <= maxWidth
+}
+
 // readKey reads a key input.
 // It returns ErrAbort if esc, CTRL-C or CTRL-D keys are inputted,
 // errEntered in case of enter key, and a context error when the passed
@@ -627,7 +651,7 @@ func (f *finder) readKey(ctx context.Context) error {
 			if e.Rune() != 0 {
 				width, _ := f.term.Size()
 				maxLineWidth := width - 2 - 1
-				if len(f.state.input)+1 > maxLineWidth {
+				if !inputFitsRune(f.state.input, e.Rune(), maxLineWidth) {
 					// Discard inputted rune.
 					return nil
 				}
@@ -648,15 +672,10 @@ func (f *finder) readKey(ctx context.Context) error {
 		}
 
 		maxLineWidth := width - 2 - 1
-		if maxLineWidth < 0 {
-			f.state.input = nil
-			f.state.cursorX = 0
-			f.state.x = 0
-		} else if len(f.state.input)+1 > maxLineWidth {
-			// Discard inputted rune.
-			f.state.input = f.state.input[:maxLineWidth]
+		if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
+			f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
+			f.state.x = len(f.state.input)
 			f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-			f.state.x = maxLineWidth
 		}
 	}
 	return nil
