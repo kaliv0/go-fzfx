@@ -2,6 +2,7 @@ package matching_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -55,7 +56,6 @@ func TestMatch(t *testing.T) {
 			}
 			from, to := m.Pos[0], m.Pos[1]+1
 			var actual string
-			fmt.Println(to, slice[c.idx])
 			if to > len(slice[c.idx]) {
 				actual = slice[c.idx][from:]
 			} else {
@@ -107,6 +107,212 @@ func TestFindAllFromAndMergeMatched(t *testing.T) {
 	if suffix[0].Idx == -1 {
 		t.Fatal("MergeMatched returned shared backing for b")
 	}
+}
+
+func TestMatchExactVsFuzzy(t *testing.T) {
+	t.Parallel()
+
+	slice := []string{
+		"ab c",
+		"xabcy",
+		"aXbXc",
+		"zzz",
+	}
+
+	cases := []struct {
+		name     string
+		in       string
+		strategy matching.MatchStrategy
+		wantIdx  []int
+		wantPos  map[int][2]int
+	}{
+		{
+			name:     "fuzzy finds gappy",
+			in:       "abc",
+			strategy: matching.MatchFuzzy,
+			wantIdx:  []int{1, 0, 2},
+			wantPos: map[int][2]int{
+				1: {1, 3},
+			},
+		},
+		{
+			name:     "exact rejects gappy",
+			in:       "abc",
+			strategy: matching.MatchExact,
+			wantIdx:  []int{1},
+			wantPos: map[int][2]int{
+				1: {1, 3},
+			},
+		},
+		{
+			name:     "exact finds substring",
+			in:       "ab",
+			strategy: matching.MatchExact,
+			wantIdx:  []int{0, 1},
+			wantPos: map[int][2]int{
+				0: {0, 1},
+				1: {1, 2},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := matching.FindAll(c.in, slice, matching.WithMatchStrategy(c.strategy))
+			if len(got) != len(c.wantIdx) {
+				t.Fatalf("len=%d want %d got=%v", len(got), len(c.wantIdx), idxs(got))
+			}
+			for i, want := range c.wantIdx {
+				if got[i].Idx != want {
+					t.Fatalf("order[%d]=%d want %d full=%v", i, got[i].Idx, want, idxs(got))
+				}
+				if pos, ok := c.wantPos[want]; ok {
+					if got[i].Pos != pos {
+						t.Fatalf("idx %d Pos=%v want %v", want, got[i].Pos, pos)
+					}
+					from, to := got[i].Pos[0], got[i].Pos[1]
+					runes := []rune(slice[want])
+					span := to - from + 1
+					if span != len([]rune(c.in)) {
+						t.Fatalf("idx %d Pos span %d want query len %d", want, span, len([]rune(c.in)))
+					}
+					if string(runes[from:to+1]) != c.in {
+						t.Fatalf("idx %d highlight %q want %q", want, string(runes[from:to+1]), c.in)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestMatchExactCaseModes(t *testing.T) {
+	t.Parallel()
+
+	slice := []string{"HelloWorld", "hello", "HELLO"}
+
+	cases := []struct {
+		name string
+		in   string
+		mode matching.Mode
+		want []int
+	}{
+		{name: "insensitive", in: "hello", mode: matching.ModeCaseInsensitive, want: []int{2, 1, 0}},
+		{name: "sensitive", in: "hello", mode: matching.ModeCaseSensitive, want: []int{1}},
+		{name: "smart lower", in: "hello", mode: matching.ModeSmart, want: []int{2, 1, 0}},
+		{name: "smart upper", in: "Hello", mode: matching.ModeSmart, want: []int{0}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := matching.FindAll(c.in, slice,
+				matching.WithMode(c.mode),
+				matching.WithMatchStrategy(matching.MatchExact),
+			)
+			if diff := cmp.Diff(c.want, idxs(got)); diff != "" {
+				t.Fatalf("idxs (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestMatchExactSkipsSWPosIsContiguous(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		hay     string
+		in      string
+		wantPos [2]int
+	}{
+		{name: "ascii first hit", hay: "prefix-TARGET-suffix-TARGET", in: "TARGET", wantPos: [2]int{7, 12}},
+		{name: "unicode runes", hay: "你好世界", in: "世界", wantPos: [2]int{2, 3}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := matching.FindAll(c.in, []string{c.hay}, matching.WithMatchStrategy(matching.MatchExact))
+			if len(got) != 1 {
+				t.Fatalf("len=%d want 1", len(got))
+			}
+			if got[0].Pos != c.wantPos {
+				t.Fatalf("Pos=%v want %v", got[0].Pos, c.wantPos)
+			}
+		})
+	}
+}
+
+func TestTieredRanking(t *testing.T) {
+	t.Parallel()
+
+	t.Run("equality over prefix over contiguous over fuzzy", func(t *testing.T) {
+		t.Parallel()
+		slice := []string{
+			"aXb",
+			"xxabxx",
+			"abzzz",
+			"ab",
+		}
+		got := matching.FindAll("ab", slice)
+		want := []int{3, 2, 1, 0}
+		if diff := cmp.Diff(want, idxs(got)); diff != "" {
+			t.Fatalf("idxs (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("short exact beats long fuzzy", func(t *testing.T) {
+		t.Parallel()
+		long := strings.Repeat("x", 200) + "a" + strings.Repeat("y", 200) + "b" + strings.Repeat("z", 200)
+		slice := []string{long, "ab"}
+		got := matching.FindAll("ab", slice)
+		if len(got) < 2 {
+			t.Fatalf("len=%d want >= 2", len(got))
+		}
+		if got[0].Idx != 1 {
+			t.Fatalf("best Idx=%d want 1 short exact", got[0].Idx)
+		}
+	})
+
+	t.Run("exact strategy still tiers", func(t *testing.T) {
+		t.Parallel()
+		slice := []string{"xxabxx", "abzzz", "ab", "aXb"}
+		got := matching.FindAll("ab", slice, matching.WithMatchStrategy(matching.MatchExact))
+		want := []int{2, 1, 0}
+		if diff := cmp.Diff(want, idxs(got)); diff != "" {
+			t.Fatalf("idxs (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestMergeMatchedPreservesTierAndStrategy(t *testing.T) {
+	t.Parallel()
+
+	slice := []string{"ab", "xxabxx", "aXb", "abzzz", "nope"}
+	in := "ab"
+	ignore := cmpopts.IgnoreUnexported(matching.Matched{})
+
+	for _, strategy := range []matching.MatchStrategy{matching.MatchFuzzy, matching.MatchExact} {
+		t.Run(fmt.Sprintf("strategy=%d", strategy), func(t *testing.T) {
+			t.Parallel()
+			opts := []matching.Option{matching.WithMatchStrategy(strategy)}
+			full := matching.FindAll(in, slice, opts...)
+			prefix := matching.FindAll(in, slice[:2], opts...)
+			suffix := matching.FindAllFrom(in, slice, 2, opts...)
+			merged := matching.MergeMatched(prefix, suffix)
+			if diff := cmp.Diff(full, merged, ignore); diff != "" {
+				t.Fatalf("merge != full (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func idxs(m []matching.Matched) []int {
+	out := make([]int, len(m))
+	for i := range m {
+		out[i] = m[i].Idx
+	}
+	return out
 }
 
 func BenchmarkMatch(b *testing.B) {

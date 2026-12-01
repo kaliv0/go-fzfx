@@ -7,6 +7,7 @@ import (
 
 type opt struct {
 	mode                mode
+	matchStrategy       matchStrategy
 	previewFunc         func(i, width, height int) string
 	previewWidthPercent int
 	multi               bool
@@ -50,6 +51,22 @@ type Option func(*opt)
 func WithMode(m mode) Option {
 	return func(o *opt) {
 		o.mode = m
+	}
+}
+
+type matchStrategy int
+
+const (
+	// MatchFuzzy keeps subsequence matches, including gappy hits.
+	MatchFuzzy matchStrategy = iota
+	// MatchExact keeps only contiguous substring matches and skips Smith-Waterman.
+	MatchExact
+)
+
+// WithMatchStrategy specifies MatchFuzzy or MatchExact. Default is MatchFuzzy.
+func WithMatchStrategy(s matchStrategy) Option {
+	return func(o *opt) {
+		o.matchStrategy = s
 	}
 }
 

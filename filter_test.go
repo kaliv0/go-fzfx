@@ -14,6 +14,13 @@ func matchedCmpOpts() cmp.Option {
 	return cmpopts.IgnoreUnexported(matching.Matched{})
 }
 
+func matchOptsFrom(o opt) []matching.Option {
+	return []matching.Option{
+		matching.WithMode(matching.Mode(o.mode)),
+		matching.WithMatchStrategy(matching.MatchStrategy(o.matchStrategy)),
+	}
+}
+
 func allMatchedFor(items []string) []matching.Matched {
 	all := make([]matching.Matched, len(items))
 	for i := range items {
@@ -263,7 +270,7 @@ func TestFilter_shrinkAndQueryChangeFullRescan(t *testing.T) {
 		f.filter()
 
 		got := snapshotMatched(f)
-		want := matching.FindAll("c", shrunk, matching.WithMode(matching.Mode(defaultOption.mode)))
+		want := matching.FindAll("c", shrunk, matchOptsFrom(opt)...)
 		if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
 			t.Fatalf("shrink path stale or wrong (-want +got):\n%s", diff)
 		}
@@ -288,7 +295,7 @@ func TestFilter_shrinkAndQueryChangeFullRescan(t *testing.T) {
 		f.filter()
 
 		got := snapshotMatched(f)
-		want := matching.FindAll("d", items, matching.WithMode(matching.Mode(defaultOption.mode)))
+		want := matching.FindAll("d", items, matchOptsFrom(opt)...)
 		if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
 			t.Fatalf("query-change path stale or wrong (-want +got):\n%s", diff)
 		}
@@ -363,11 +370,83 @@ func TestFilter_updateItemsConcurrent(t *testing.T) {
 	f.stateMu.RUnlock()
 
 	got := snapshotMatched(f)
-	want := matching.FindAll("ap", items, matching.WithMode(matching.Mode(defaultOption.mode)))
+	want := matching.FindAll("ap", items, matchOptsFrom(opt)...)
 	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
 		t.Fatalf("after concurrent updateItems matched != full (-want +got):\n%s", diff)
 	}
 	if itemCountAtLast != len(items) {
 		t.Fatalf("itemCountAtLastFilter = %d, want scored len %d", itemCountAtLast, len(items))
 	}
+}
+
+func TestMatchStrategyIotaSync(t *testing.T) {
+	t.Parallel()
+
+	if MatchFuzzy != matchStrategy(matching.MatchFuzzy) || MatchExact != matchStrategy(matching.MatchExact) {
+		t.Fatalf("fuzzyfinder MatchStrategy iota diverged from matching - fuzzy=%d/%d exact=%d/%d",
+			MatchFuzzy, matching.MatchFuzzy, MatchExact, matching.MatchExact)
+	}
+}
+
+func TestFilter_matchStrategyExact(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"ab c", "xabcy", "aXbXc"}
+	query := "abc"
+
+	t.Run("full rescan", func(t *testing.T) {
+		t.Parallel()
+
+		opt := defaultOption
+		opt.query = query
+		opt.matchStrategy = MatchExact
+		f := initTestFinder(t, items, opt)
+		f.filter()
+
+		got := snapshotMatched(f)
+		want := matching.FindAll(query, items, matchOptsFrom(opt)...)
+		if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+			t.Fatalf("exact strategy filter != FindAll (-want +got):\n%s", diff)
+		}
+		if len(got) != 1 || got[0].Idx != 1 {
+			t.Fatalf("exact filter idxs=%v want only contiguous idx 1", idxsOf(got))
+		}
+	})
+
+	t.Run("item growth merge", func(t *testing.T) {
+		t.Parallel()
+
+		base := items[:2]
+		opt := defaultOption
+		opt.query = query
+		opt.matchStrategy = MatchExact
+		fInc := initTestFinder(t, base, opt)
+
+		grown := append([]string(nil), items...)
+		fInc.updateItems(grown, allMatchedFor(grown))
+		fInc.filter()
+
+		optFull := defaultOption
+		optFull.query = query
+		optFull.matchStrategy = MatchExact
+		fFull := initTestFinder(t, grown, optFull)
+
+		got := snapshotMatched(fInc)
+		want := snapshotMatched(fFull)
+		if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+			t.Fatalf("exact incremental != full (-want +got):\n%s", diff)
+		}
+		direct := matching.FindAll(query, grown, matchOptsFrom(optFull)...)
+		if diff := cmp.Diff(direct, got, matchedCmpOpts()); diff != "" {
+			t.Fatalf("exact incremental != FindAll (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func idxsOf(m []matching.Matched) []int {
+	out := make([]int, len(m))
+	for i := range m {
+		out[i] = m[i].Idx
+	}
+	return out
 }

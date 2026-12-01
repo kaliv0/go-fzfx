@@ -712,21 +712,23 @@ func (f *finder) filter() {
 	itemCountAtLast := f.itemCountAtLastFilter
 	lastInput := f.lastFilterInput
 	mode := matching.Mode(f.opt.mode)
+	strategy := matching.MatchStrategy(f.opt.matchStrategy)
 	f.stateMu.RUnlock()
 
 	// Scoring runs without holding stateMu - FindAll may take a long time.
 	var matchedItems []matching.Matched
 	scoredLen := len(items)
+	matchOpts := []matching.Option{matching.WithMode(mode), matching.WithMatchStrategy(strategy)}
 	switch {
 	case len(input) == 0:
 		// Copy - matched must not share backing with allMatched.
 		matchedItems = append([]matching.Matched(nil), allMatched...)
 	case input == lastInput && len(items) > itemCountAtLast:
-		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matching.WithMode(mode))
+		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matchOpts...)
 		matchedItems = matching.MergeMatched(prevMatched, suffix)
 	default:
 		// Query change or item shrink -> full rescan. P1b may narrow this later.
-		matchedItems = matching.FindAll(input, items, matching.WithMode(mode))
+		matchedItems = matching.FindAll(input, items, matchOpts...)
 	}
 
 	f.stateMu.Lock()

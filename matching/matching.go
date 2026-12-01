@@ -1,13 +1,25 @@
 // Package matching provides matching features that find appropriate strings
 // by using a passed input string.
+//
+// Ranking is always tiered - equality, then prefix, then contiguous substring,
+// then fuzzy Smith-Waterman. Within a tier, higher score wins, then higher Idx.
 package matching
 
 import (
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/kaliv0/go-fzfx/scoring"
+)
+
+// Match tiers - higher values sort first. Score is secondary within a tier.
+const (
+	tierFuzzy = iota
+	tierContiguous
+	tierPrefix
+	tierEquality
 )
 
 // Matched represents a result of FindAll.
@@ -15,12 +27,13 @@ type Matched struct {
 	// Idx is the index of an item of the original slice which was used to
 	// search matched strings.
 	Idx int
-	// Pos is the range of matched position.
-	// [2]int represents an open interval of a position.
+	// Pos is the inclusive rune range from-to of the match highlight.
 	Pos [2]int
 	// score is the value that indicates how it similar to the input string.
-	// The bigger score, the more similar it is.
+	// The bigger score, the more similar it is. Used only within a tier.
 	score int
+	// tier is the primary ranking key - see package ranking rules.
+	tier int
 }
 
 // Option represents available matching options.
@@ -34,9 +47,20 @@ const (
 	ModeCaseInsensitive
 )
 
+// MatchStrategy selects how items must match the query.
+type MatchStrategy int
+
+const (
+	// MatchFuzzy keeps subsequence matches, including gappy hits.
+	MatchFuzzy MatchStrategy = iota
+	// MatchExact keeps only contiguous substring matches and skips Smith-Waterman.
+	MatchExact
+)
+
 // opt represents available options and its default values.
 type opt struct {
-	mode Mode
+	mode     Mode
+	strategy MatchStrategy
 }
 
 // WithMode specifies a matching mode. The default mode is ModeSmart.
@@ -46,8 +70,15 @@ func WithMode(m Mode) Option {
 	}
 }
 
+// WithMatchStrategy specifies MatchFuzzy or MatchExact. Default is MatchFuzzy.
+func WithMatchStrategy(s MatchStrategy) Option {
+	return func(o *opt) {
+		o.strategy = s
+	}
+}
+
 // FindAll tries to find out sub-strings from slice that match the passed argument in.
-// The returned slice is sorted by similarity scores in descending order.
+// The returned slice is sorted by tier, then score, then Idx, all descending.
 func FindAll(in string, slice []string, opts ...Option) []Matched {
 	return FindAllFrom(in, slice, 0, opts...)
 }
@@ -73,7 +104,7 @@ func FindAllFrom(in string, slice []string, from int, opts ...Option) []Matched 
 	return m
 }
 
-// MergeMatched concatenates a and b then sorts by score descending.
+// MergeMatched concatenates a and b then sorts by the same rules as FindAll.
 // The result is always a new slice.
 func MergeMatched(a, b []Matched) []Matched {
 	merged := make([]Matched, 0, len(a)+len(b))
@@ -84,48 +115,109 @@ func MergeMatched(a, b []Matched) []Matched {
 }
 
 func sortMatched(m []Matched) {
-	sort.Slice(m, func(i, j int) bool {
-		if m[i].score == m[j].score {
-			return m[i].Idx > m[j].Idx
+	slices.SortFunc(m, func(a, b Matched) int {
+		if a.tier != b.tier {
+			return b.tier - a.tier
 		}
-		return m[i].score > m[j].score
+		if a.score != b.score {
+			return b.score - a.score
+		}
+		return b.Idx - a.Idx
 	})
+}
+
+// normalize applies ModeSmart and returns the folded query plus the effective mode.
+func normalize(input string, mode Mode) (string, Mode) {
+	if mode == ModeSmart {
+		if strings.IndexFunc(input, unicode.IsUpper) == -1 {
+			return strings.ToLower(input), ModeCaseInsensitive
+		}
+		return input, ModeCaseSensitive
+	}
+	if mode == ModeCaseInsensitive {
+		return strings.ToLower(input), ModeCaseInsensitive
+	}
+	return input, ModeCaseSensitive
+}
+
+func foldItem(s string, mode Mode) string {
+	if mode == ModeCaseInsensitive {
+		return strings.ToLower(s)
+	}
+	return s
+}
+
+func classifyTier(s, input string) int {
+	switch {
+	case s == input:
+		return tierEquality
+	case strings.HasPrefix(s, input):
+		return tierPrefix
+	case strings.Contains(s, input):
+		return tierContiguous
+	default:
+		return tierFuzzy
+	}
+}
+
+// contiguousPos returns the inclusive rune from-to of the first contiguous hit.
+func contiguousPos(s, substr string) (ok bool, pos [2]int) {
+	if substr == "" {
+		return false, [2]int{-1, -1}
+	}
+	byteIdx := strings.Index(s, substr)
+	if byteIdx < 0 {
+		return false, [2]int{-1, -1}
+	}
+	from := utf8.RuneCountInString(s[:byteIdx])
+	to := from + utf8.RuneCountInString(substr) - 1
+	return true, [2]int{from, to}
+}
+
+func isSubsequence(s string, in []rune) bool {
+	if len(in) == 0 {
+		return false
+	}
+	idx := 0
+	for _, r := range s {
+		if r == in[idx] {
+			idx++
+			if idx == len(in) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // match iterates each string of slice for check whether it is matched to the input string.
 func match(input string, slice []string, opt opt) (res []Matched) {
-	if opt.mode == ModeSmart {
-		// Find an upper-case rune
-		n := strings.IndexFunc(input, unicode.IsUpper)
-		if n == -1 {
-			opt.mode = ModeCaseInsensitive
-			input = strings.ToLower(input)
-		} else {
-			opt.mode = ModeCaseSensitive
-		}
+	input, opt.mode = normalize(input, opt.mode)
+	if input == "" {
+		return nil
 	}
+	inRunes := []rune(input)
 
-	in := []rune(input)
 	for idxOfSlice, s := range slice {
-		var idx int
-		if opt.mode == ModeCaseInsensitive {
-			s = strings.ToLower(s)
+		s = foldItem(s, opt.mode)
+		if ok, pos := contiguousPos(s, input); ok {
+			res = append(res, Matched{
+				Idx:  idxOfSlice,
+				Pos:  pos,
+				tier: classifyTier(s, input),
+			})
+			continue
 		}
-	LINE_MATCHING:
-		for _, r := range s {
-			if r == in[idx] {
-				idx++
-				if idx == len(in) {
-					score, pos := scoring.Calculate(s, input)
-					res = append(res, Matched{
-						Idx:   idxOfSlice,
-						Pos:   pos,
-						score: score,
-					})
-					break LINE_MATCHING
-				}
-			}
+		if opt.strategy == MatchExact || !isSubsequence(s, inRunes) {
+			continue
 		}
+		score, pos := scoring.Calculate(s, input)
+		res = append(res, Matched{
+			Idx:   idxOfSlice,
+			Pos:   pos,
+			score: score,
+			tier:  tierFuzzy,
+		})
 	}
 	return res
 }
