@@ -429,6 +429,60 @@ func TestFind_enter(t *testing.T) {
 	}
 }
 
+func TestFind_enterEdges(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		items   []string
+		events  []tcell.Event
+		wantIdx int
+		abort   bool
+	}{
+		"empty slice": {
+			items: []string{},
+			abort: true,
+		},
+		"one item": {
+			items:   []string{"only"},
+			wantIdx: 0,
+		},
+		"zero match": {
+			items:  []string{"alpha", "beta"},
+			events: runes("zzzzz"),
+			abort:  true,
+		},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := fuzzyfinder.NewWithMockedTerminal()
+			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
+			term.SetEventsV2(events...)
+
+			idx, err := f.Find(
+				c.items,
+				func(i int) string {
+					return c.items[i]
+				},
+			)
+			if c.abort {
+				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Find must not return an error, but got '%s'", err)
+			}
+			if idx != c.wantIdx {
+				t.Errorf("expected index: %d, but got %d", c.wantIdx, idx)
+			}
+		})
+	}
+}
+
 func TestFind_WithPreviewWindow(t *testing.T) {
 	t.Parallel()
 
