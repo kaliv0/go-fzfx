@@ -74,6 +74,7 @@ func WithMatchStrategy(s matchStrategy) Option {
 // The argument f receives i, width and height. i is the same as Find's one.
 // width and height are the size of the terminal so that you can use these to adjust
 // a preview content. Note that width and height are calculated as a rune-based length.
+// Preview results are reused for the same i and terminal width and height.
 //
 // If there is no selected item, previewFunc passes -1 to previewFunc.
 //

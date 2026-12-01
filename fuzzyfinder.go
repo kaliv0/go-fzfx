@@ -68,6 +68,11 @@ type finder struct {
 
 	itemCountAtLastFilter int
 	lastFilterInput       string
+
+	previewCacheIdx    int
+	previewCacheWidth  int
+	previewCacheHeight int
+	previewCacheText   string
 }
 
 func newFinder() *finder {
@@ -96,6 +101,10 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	f.state = state{}
 	f.itemCountAtLastFilter = 0
 	f.lastFilterInput = ""
+	f.previewCacheIdx = 0
+	f.previewCacheWidth = -1
+	f.previewCacheHeight = -1
+	f.previewCacheText = ""
 
 	var cursorPositioned bool
 	if opt.multi {
@@ -351,7 +360,16 @@ func (f *finder) _drawPreview() {
 		idx = f.state.matched[f.state.y].Idx
 	}
 
-	iter := ansisgr.NewIterator(f.opt.previewFunc(idx, width, height))
+	preview := f.previewCacheText
+	if idx != f.previewCacheIdx || width != f.previewCacheWidth || height != f.previewCacheHeight {
+		preview = f.opt.previewFunc(idx, width, height)
+		f.previewCacheIdx = idx
+		f.previewCacheWidth = width
+		f.previewCacheHeight = height
+		f.previewCacheText = preview
+	}
+
+	iter := ansisgr.NewIterator(preview)
 
 	// top line
 	for i := splitX; i < width; i++ {
@@ -490,8 +508,8 @@ func (f *finder) _drawPreview() {
 }
 
 func (f *finder) draw(d time.Duration) {
-	f.stateMu.RLock()
-	defer f.stateMu.RUnlock()
+	f.stateMu.Lock()
+	defer f.stateMu.Unlock()
 
 	if isInTesting() {
 		// Don't use goroutine scheduling.
