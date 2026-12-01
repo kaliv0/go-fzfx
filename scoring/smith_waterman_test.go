@@ -31,7 +31,7 @@ func Test_smithWaterman(t *testing.T) {
 
 			score, pos := smithWaterman([]rune(c.s1), []rune(c.s2))
 			if score != c.expectedScore {
-				t.Errorf("expected 78, but got %d", score)
+				t.Errorf("expected %d, but got %d", c.expectedScore, score)
 			}
 			if pos != c.expectedPos {
 				t.Errorf("expected %v, but got %v", c.expectedPos, pos)
@@ -41,7 +41,11 @@ func Test_smithWaterman(t *testing.T) {
 }
 
 func Benchmark_smithWaterman(b *testing.B) {
-	for i := 0; i < b.N; i++ {
-		smithWaterman([]rune("TACGGGCCCGCTA"), []rune("TAGCCCTA"))
+	b.ReportAllocs()
+	s1 := []rune("TACGGGCCCGCTA")
+	s2 := []rune("TAGCCCTA")
+	b.ResetTimer()
+	for range b.N {
+		smithWaterman(s1, s2)
 	}
 }

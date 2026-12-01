@@ -3,8 +3,31 @@ package scoring
 import (
 	"fmt"
 	"os"
+	"sync"
 	"unicode"
 )
+
+type scratch struct {
+	h, d, bonus []int32
+}
+
+var scratchPool = sync.Pool{
+	New: func() any { return &scratch{} },
+}
+
+func growInt32(b []int32, n int) []int32 {
+	if cap(b) < n {
+		return make([]int32, n)
+	}
+	return b[:n]
+}
+
+func (sc *scratch) ensure(n1, n2 int) {
+	need := (n1 + 1) * (n2 + 1)
+	sc.h = growInt32(sc.h, need)
+	sc.d = growInt32(sc.d, need)
+	sc.bonus = growInt32(sc.bonus, n1)
+}
 
 // smithWaterman calculates a simularity score between s1 and s2
 // by smith-waterman algorithm. smith-waterman algorithm is one of
@@ -33,23 +56,22 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		firstCharBonus int32 = 3 // The first char of s1 is equal to s2's one.
 	)
 
-	// The scoring matrix.
-	H := make([][]int32, len(s1)+1)
-	// A matrix that calculates gap penalties for s2 until each position (i, j).
-	// Note that, we don't need a matrix for s1 because s1 contains all runes
-	// of s2 so that s1 is not inserted gaps.
-	D := make([][]int32, len(s1)+1)
-	for i := 0; i <= len(s1); i++ {
-		H[i] = make([]int32, len(s2)+1)
-		D[i] = make([]int32, len(s2)+1)
-	}
+	n1, n2 := len(s1), len(s2)
+	stride := n2 + 1
 
-	for i := 0; i <= len(s1); i++ {
-		D[i][0] = -openGap - int32(i)*extGap
+	sc := scratchPool.Get().(*scratch)
+	defer scratchPool.Put(sc)
+	sc.ensure(n1, n2)
+	clear(sc.h)
+	clear(sc.d)
+	clear(sc.bonus)
+	H, D, bonus := sc.h, sc.d, sc.bonus
+
+	for i := 0; i <= n1; i++ {
+		D[i*stride] = -openGap - int32(i)*extGap
 	}
 
 	// Calculate bonuses for each rune of s1.
-	bonus := make([]int32, len(s1))
 	bonus[0] = firstCharBonus
 	prevCh := s1[0]
 	prevIsDelimiter := isDelimiter(prevCh)
@@ -64,22 +86,24 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 	var maxScore int32
 	var maxI int
 	var maxJ int
-	for i := 1; i <= len(s1); i++ {
-		for j := 1; j <= len(s2); j++ {
+	for i := 1; i <= n1; i++ {
+		row := i * stride
+		prevRow := (i - 1) * stride
+		for j := 1; j <= n2; j++ {
 			var score int32
 			if s1[i-1] != s2[j-1] {
-				score = H[i-1][j-1] - mismatchScore
+				score = H[prevRow+j-1] - mismatchScore
 			} else {
-				score = H[i-1][j-1] + matchScore + bonus[i-1]
+				score = H[prevRow+j-1] + matchScore + bonus[i-1]
 			}
-			H[i][j] += max(D[i-1][j], score, 0)
+			H[row+j] += max(D[prevRow+j], score, 0)
 
-			D[i][j] = max(H[i-1][j]-openGap, D[i-1][j]-extGap)
+			D[row+j] = max(H[prevRow+j]-openGap, D[prevRow+j]-extGap)
 
 			// Update the max score.
-			// Don't pick a position that is less than the length of s2.
-			if H[i][j] > maxScore && i >= j {
-				maxScore = H[i][j]
+			// Do not pick a position that is less than the length of s2.
+			if H[row+j] > maxScore && i >= j {
+				maxScore = H[row+j]
 				maxI = i - 1
 				maxJ = j - 1
 			}
@@ -88,20 +112,21 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 
 	if isDebug() {
 		fmt.Printf("max score = %d (%d, %d)\n\n", maxScore, maxI, maxJ)
-		printSlice := func(m [][]int32) {
+		printSlice := func(m []int32) {
 			fmt.Printf("%4c     ", '|')
-			for i := 0; i < len(s2); i++ {
+			for i := 0; i < n2; i++ {
 				fmt.Printf("%3c ", s2[i])
 			}
 			fmt.Printf("\n-------------------------\n")
 
 			fmt.Print("   | ")
-			for i := 0; i <= len(s1); i++ {
+			for i := 0; i <= n1; i++ {
 				if i != 0 {
 					fmt.Printf("%3c| ", s1[i-1])
 				}
-				for j := 0; j <= len(s2); j++ {
-					fmt.Printf("%3d ", m[i][j])
+				base := i * stride
+				for j := 0; j <= n2; j++ {
+					fmt.Printf("%3d ", m[base+j])
 				}
 				fmt.Println()
 			}
@@ -118,15 +143,15 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 
 	// maxJ is the last index of s2.
 	// If maxJ is equal to the length of s2, it means there are no matched runes after maxJ.
-	if maxJ == len(s2)-1 {
+	if maxJ == n2-1 {
 		to = maxI
 	} else {
 		j := maxJ + 1
-		for i := maxI + 1; i < len(s1); i++ {
+		for i := maxI + 1; i < n1; i++ {
 			if unicode.ToLower(s1[i]) == unicode.ToLower(s2[j]) {
 				cnt++
 				j++
-				if j == len(s2) {
+				if j == n2 {
 					to = i + 1
 					break
 				}
@@ -135,17 +160,17 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 	}
 
 	for i := maxI - 1; i > 0; i-- {
-		if cnt == len(s2) {
+		if cnt == n2 {
 			from = i + 1
 			break
 		}
-		if unicode.ToLower(s1[i]) == unicode.ToLower(s2[len(s2)-1-cnt]) {
+		if unicode.ToLower(s1[i]) == unicode.ToLower(s2[n2-1-cnt]) {
 			cnt++
 		}
 	}
 
 	// We adjust scores by the weight per one rune.
-	return int(float32(maxScore) * (float32(maxScore) / float32(len(s1)))), [2]int{from, to}
+	return int(float32(maxScore) * (float32(maxScore) / float32(n1))), [2]int{from, to}
 }
 
 func isDebug() bool {
