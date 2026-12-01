@@ -769,25 +769,28 @@ func TestFindMulti(t *testing.T) {
 }
 
 func BenchmarkFind(b *testing.B) {
+	events := append(runes("adrele!!"), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
+	itemFunc := func(i int) string {
+		return tracks[i].Name
+	}
+	previewWindow := func(i, width, height int) string {
+		if i == -1 {
+			return "not found"
+		}
+		return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
+	}
+
 	b.Run("normal", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for range b.N {
 			f, term := fuzzyfinder.NewWithMockedTerminal()
-			events := append(runes("adrele!!"), key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
 			_, err := f.Find(
 				tracks,
-				func(i int) string {
-					return tracks[i].Name
-				},
-				fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
-					if i == -1 {
-						return "not found"
-					}
-					return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
-				}),
+				itemFunc,
+				fuzzyfinder.WithPreviewWindow(previewWindow),
 			)
 			if err != nil {
 				b.Fatalf("should not return an error, but got '%s'", err)
@@ -798,23 +801,15 @@ func BenchmarkFind(b *testing.B) {
 	b.Run("hotreload", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for range b.N {
 			f, term := fuzzyfinder.NewWithMockedTerminal()
-			events := append(runes("adrele!!"), key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
 			var mu sync.RWMutex
 			_, err := f.Find(
 				&tracks,
-				func(i int) string {
-					return tracks[i].Name
-				},
-				fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
-					if i == -1 {
-						return "not found"
-					}
-					return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
-				}),
+				itemFunc,
+				fuzzyfinder.WithPreviewWindow(previewWindow),
 				fuzzyfinder.WithHotReloadLock(mu.RLocker()),
 			)
 			if err != nil {
