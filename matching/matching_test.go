@@ -109,6 +109,99 @@ func TestFindAllFromAndMergeMatched(t *testing.T) {
 	}
 }
 
+func TestFindAllMatched(t *testing.T) {
+	t.Parallel()
+
+	slice := []string{"apple", "banana", "apricot", "grape", "pineapple", "apply"}
+	ignoreScore := cmpopts.IgnoreUnexported(matching.Matched{})
+
+	t.Run("equals FindAll and subset of prior", func(t *testing.T) {
+		t.Parallel()
+
+		prev := matching.FindAll("ap", slice)
+		got := matching.FindAllMatched("app", slice, prev)
+		want := matching.FindAll("app", slice)
+		if diff := cmp.Diff(want, got, ignoreScore); diff != "" {
+			t.Fatalf("FindAllMatched != FindAll (-want +got):\n%s", diff)
+		}
+		prior := idxSet(prev)
+		for _, m := range got {
+			if !prior[m.Idx] {
+				t.Fatalf("idx %d not in prior matched set %v", m.Idx, idxs(prev))
+			}
+		}
+	})
+
+	t.Run("skips out of range Idx", func(t *testing.T) {
+		t.Parallel()
+
+		prev := []matching.Matched{
+			{Idx: 0},
+			{Idx: -1},
+			{Idx: len(slice)},
+			{Idx: 4},
+		}
+		got := matching.FindAllMatched("ap", slice, prev)
+		want := matching.FindAll("ap", []string{slice[0], slice[4]})
+		for i := range want {
+			want[i].Idx = []int{0, 4}[want[i].Idx]
+		}
+		if diff := cmp.Diff(want, got, ignoreScore); diff != "" {
+			t.Fatalf("OOB FindAllMatched (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("exact strategy", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"ab c", "xabcy", "aXbXc", "xabcyz"}
+		opts := []matching.Option{matching.WithMatchStrategy(matching.MatchExact)}
+		prev := matching.FindAll("abc", items, opts...)
+		got := matching.FindAllMatched("abcy", items, prev, opts...)
+		want := matching.FindAll("abcy", items, opts...)
+		if diff := cmp.Diff(want, got, ignoreScore); diff != "" {
+			t.Fatalf("exact FindAllMatched != FindAll (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("ModeSmart shared with FindAll", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"HelloWorld", "hello", "HELLO", "helix"}
+		cases := []struct {
+			name string
+			from string
+			to   string
+			mode matching.Mode
+		}{
+			{name: "smart lower", from: "hel", to: "hell", mode: matching.ModeSmart},
+			{name: "smart upper", from: "Hel", to: "Hell", mode: matching.ModeSmart},
+			{name: "insensitive", from: "hel", to: "hell", mode: matching.ModeCaseInsensitive},
+			{name: "sensitive", from: "hel", to: "hell", mode: matching.ModeCaseSensitive},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				opts := []matching.Option{matching.WithMode(tc.mode)}
+				prev := matching.FindAll(tc.from, items, opts...)
+				got := matching.FindAllMatched(tc.to, items, prev, opts...)
+				want := matching.FindAll(tc.to, items, opts...)
+				if diff := cmp.Diff(want, got, ignoreScore); diff != "" {
+					t.Fatalf("%s FindAllMatched != FindAll (-want +got):\n%s", tc.name, diff)
+				}
+			})
+		}
+	})
+}
+
+func idxSet(m []matching.Matched) map[int]bool {
+	out := make(map[int]bool, len(m))
+	for _, x := range m {
+		out[x.Idx] = true
+	}
+	return out
+}
+
 func TestMatchExactVsFuzzy(t *testing.T) {
 	t.Parallel()
 

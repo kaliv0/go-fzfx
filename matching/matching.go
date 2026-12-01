@@ -86,10 +86,7 @@ func FindAll(in string, slice []string, opts ...Option) []Matched {
 // FindAllFrom is like FindAll but only scores slice entries from the given index onward.
 // Idx values are absolute positions in slice.
 func FindAllFrom(in string, slice []string, from int, opts ...Option) []Matched {
-	var opt opt
-	for _, o := range opts {
-		o(&opt)
-	}
+	opt := applyOptions(opts)
 	if from < 0 {
 		from = 0
 	}
@@ -112,6 +109,36 @@ func MergeMatched(a, b []Matched) []Matched {
 	merged = append(merged, b...)
 	sortMatched(merged)
 	return merged
+}
+
+// FindAllMatched re-scores prior matches against in.
+// It scores slice entries at each previous Idx, keeps absolute Idx, and sorts like FindAll.
+// Out-of-range Idx values are skipped.
+func FindAllMatched(in string, slice []string, prev []Matched, opts ...Option) []Matched {
+	opt := applyOptions(opts)
+	candidates := make([]string, 0, len(prev))
+	idxs := make([]int, 0, len(prev))
+	for _, m := range prev {
+		if m.Idx < 0 || m.Idx >= len(slice) {
+			continue
+		}
+		candidates = append(candidates, slice[m.Idx])
+		idxs = append(idxs, m.Idx)
+	}
+	scored := match(in, candidates, opt)
+	for i := range scored {
+		scored[i].Idx = idxs[scored[i].Idx]
+	}
+	sortMatched(scored)
+	return scored
+}
+
+func applyOptions(opts []Option) opt {
+	var o opt
+	for _, fn := range opts {
+		fn(&o)
+	}
+	return o
 }
 
 func sortMatched(m []Matched) {

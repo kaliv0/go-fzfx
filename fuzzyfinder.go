@@ -726,8 +726,10 @@ func (f *finder) filter() {
 	case input == lastInput && len(items) > itemCountAtLast:
 		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matchOpts...)
 		matchedItems = matching.MergeMatched(prevMatched, suffix)
+	case lastInput != "" && strings.HasPrefix(input, lastInput) && len(input) > len(lastInput) && len(items) == itemCountAtLast:
+		matchedItems = matching.FindAllMatched(input, items, prevMatched, matchOpts...)
 	default:
-		// Query change or item shrink -> full rescan. P1b may narrow this later.
+		// TODO - revisit same-tick query append plus item append via P1b then P1a.
 		matchedItems = matching.FindAll(input, items, matchOpts...)
 	}
 

@@ -1,6 +1,7 @@
 package fuzzyfinder
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -449,4 +450,182 @@ func idxsOf(m []matching.Matched) []int {
 		out[i] = m[i].Idx
 	}
 	return out
+}
+
+func idxSetOf(m []matching.Matched) map[int]bool {
+	out := make(map[int]bool, len(m))
+	for _, x := range m {
+		out[x.Idx] = true
+	}
+	return out
+}
+
+func setInput(f *finder, query string) {
+	f.stateMu.Lock()
+	f.state.input = []rune(query)
+	f.state.x = len(f.state.input)
+	f.stateMu.Unlock()
+}
+
+func TestFilter_querySuffixAppend(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		items    []string
+		from     string
+		to       string
+		strategy matchStrategy
+	}{
+		{
+			name:  "fuzzy",
+			items: []string{"apple", "apricot", "banana", "grape", "pineapple", "apply"},
+			from:  "ap",
+			to:    "app",
+		},
+		{
+			name:     "exact",
+			items:    []string{"ab c", "xabcy", "aXbXc", "xabcyz"},
+			from:     "abc",
+			to:       "abcy",
+			strategy: MatchExact,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if !hasPrefixLonger(tc.to, tc.from) {
+				t.Fatalf("test shape broken - %q must be HasPrefix of %q and longer", tc.to, tc.from)
+			}
+
+			opt := defaultOption
+			opt.query = tc.from
+			opt.matchStrategy = tc.strategy
+			f := initTestFinder(t, tc.items, opt)
+			prior := snapshotMatched(f)
+			priorSet := idxSetOf(prior)
+
+			setInput(f, tc.to)
+			f.filter()
+
+			got := snapshotMatched(f)
+			want := matching.FindAll(tc.to, tc.items, matchOptsFrom(opt)...)
+			if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+				t.Fatalf("P1b matched != FindAll (-want +got):\n%s", diff)
+			}
+			for _, m := range got {
+				if !priorSet[m.Idx] {
+					t.Fatalf("idx %d not subset of prior %v", m.Idx, idxsOf(prior))
+				}
+			}
+		})
+	}
+}
+
+func TestFilter_midEditFullRescan(t *testing.T) {
+	t.Parallel()
+
+	fuzzyItems := []string{"apple", "apricot", "banana", "grape", "pineapple", "apply", "app"}
+	deleteItems := []string{"apex", "apx", "approx", "apple"}
+	// Exact mid-insert - contiguous hits can appear that fuzzy-prior narrowing would miss.
+	exactItems := []string{"apple", "taxp", "apply", "tape"}
+
+	cases := []struct {
+		name        string
+		items       []string
+		from        string
+		to          string
+		strategy    matchStrategy
+		mustDiverge bool // FindAllMatched must differ from FindAll - catches length-only P1b
+	}{
+		{name: "backspace", items: fuzzyItems, from: "app", to: "ap", mustDiverge: true},
+		{name: "delete at index", items: deleteItems, from: "apex", to: "apx", mustDiverge: true},
+		{name: "insert at index", items: fuzzyItems, from: "ap", to: "axp"},
+		{name: "mid edit longer", items: fuzzyItems, from: "ap", to: "axpp"},
+		{name: "replace", items: fuzzyItems, from: "ap", to: "ba", mustDiverge: true},
+		{name: "replace longer", items: fuzzyItems, from: "ap", to: "ban", mustDiverge: true},
+		{
+			name:        "exact insert at index longer",
+			items:       exactItems,
+			from:        "ap",
+			to:          "axp",
+			strategy:    MatchExact,
+			mustDiverge: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.query = tc.from
+			opt.matchStrategy = tc.strategy
+			f := initTestFinder(t, tc.items, opt)
+			prior := snapshotMatched(f)
+
+			if hasPrefixLonger(tc.to, tc.from) {
+				t.Fatalf("%s must not be suffix-append shape - HasPrefix(%q,%q) and longer", tc.name, tc.to, tc.from)
+			}
+			if tc.mustDiverge {
+				narrow := matching.FindAllMatched(tc.to, tc.items, prior, matchOptsFrom(opt)...)
+				full := matching.FindAll(tc.to, tc.items, matchOptsFrom(opt)...)
+				if cmp.Equal(narrow, full, matchedCmpOpts()) {
+					t.Fatalf("%s fixture weak - FindAllMatched equals FindAll so wrong path would pass", tc.name)
+				}
+			}
+
+			setInput(f, tc.to)
+			f.filter()
+
+			got := snapshotMatched(f)
+			want := matching.FindAll(tc.to, tc.items, matchOptsFrom(opt)...)
+			if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+				t.Fatalf("%s != FindAll (-want +got):\n%s", tc.name, diff)
+			}
+		})
+	}
+}
+
+func TestFilter_emptyToCharFullRescan(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"apple", "banana", "apricot"}
+	f := initTestFinder(t, items, defaultOption)
+	f.filter()
+
+	setInput(f, "a")
+	f.filter()
+
+	got := snapshotMatched(f)
+	want := matching.FindAll("a", items, matchOptsFrom(defaultOption)...)
+	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+		t.Fatalf("empty->char != FindAll (-want +got):\n%s", diff)
+	}
+}
+
+func TestFilter_sameTickQueryAppendAndItemGrowth(t *testing.T) {
+	t.Parallel()
+
+	base := []string{"apple", "apricot", "banana"}
+	opt := defaultOption
+	opt.query = "ap"
+	f := initTestFinder(t, base, opt)
+
+	grown := []string{"apple", "apricot", "banana", "apply"}
+	f.updateItems(grown, allMatchedFor(grown))
+	setInput(f, "app")
+	f.filter()
+
+	got := snapshotMatched(f)
+	want := matching.FindAll("app", grown, matchOptsFrom(opt)...)
+	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+		t.Fatalf("same-tick append != FindAll (-want +got):\n%s", diff)
+	}
+}
+
+func hasPrefixLonger(input, last string) bool {
+	return last != "" && strings.HasPrefix(input, last) && len(input) > len(last)
 }
