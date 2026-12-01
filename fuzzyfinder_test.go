@@ -243,6 +243,41 @@ func TestFind(t *testing.T) {
 		"cursor begins at top": {opts: []fuzzyfinder.Option{fuzzyfinder.WithCursorPosition(fuzzyfinder.CursorPositionTop)}},
 		"header line":          {opts: []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")}},
 		"header line which exceeds max charaters": {opts: []fuzzyfinder.Option{fuzzyfinder.WithHeader("Waht do you want to search for?")}},
+		"prompt top": {opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)}},
+		"prompt top header": {opts: []fuzzyfinder.Option{
+			fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
+			fuzzyfinder.WithHeader("Search?"),
+		}},
+		"prompt top cursor begins at top": {opts: []fuzzyfinder.Option{
+			fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
+			fuzzyfinder.WithCursorPosition(fuzzyfinder.CursorPositionTop),
+		}},
+		"header arrow up-down": {
+			opts:   []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")},
+			events: keys(append(repeatKey(tcell.KeyUp, 7), repeatKey(tcell.KeyDown, 1)...)...),
+		},
+		"header pg-up-dn": {
+			opts:   []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")},
+			events: keys(append(repeatKey(tcell.KeyPgUp, 2), repeatKey(tcell.KeyPgDn, 1)...)...),
+		},
+		"prompt top arrow up-down": {
+			opts:   []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			events: keys(append(repeatKey(tcell.KeyDown, 2), repeatKey(tcell.KeyUp, 1)...)...),
+		},
+		"prompt top header arrow up-down": {
+			opts: []fuzzyfinder.Option{
+				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
+				fuzzyfinder.WithHeader("Search?"),
+			},
+			events: keys(append(repeatKey(tcell.KeyDown, 7), repeatKey(tcell.KeyUp, 1)...)...),
+		},
+		"prompt top header pg-up-dn": {
+			opts: []fuzzyfinder.Option{
+				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
+				fuzzyfinder.WithHeader("Search?"),
+			},
+			events: keys(append(repeatKey(tcell.KeyPgDn, 2), repeatKey(tcell.KeyPgUp, 1)...)...),
+		},
 	}
 
 	for name, c := range cases {
@@ -654,8 +689,9 @@ func TestFindMulti(t *testing.T) {
 		events   []tcell.Event
 		expected []int
 		abort    bool
+		opts     []fuzzyfinder.Option
 	}{
-		"input glow": {events: runes("glow"), expected: []int{0}},
+		"input glow": {events: runes("glow"), expected: []int{5}},
 		"select two items": {events: keys([]input{
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone},
@@ -670,14 +706,22 @@ func TestFindMulti(t *testing.T) {
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 		}...), expected: []int{0}},
+		"prompt top tab toward near-prompt": {
+			opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			events: keys([]input{
+				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
+				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
+				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+			}...),
+			expected: []int{2, 1},
+		},
 		"empty result": {events: runes("fffffff"), abort: true},
 		"resize window": {events: []tcell.Event{
 			tcell.NewEventResize(10, 10),
 		}, expected: []int{0}},
 	}
 	for name, c := range cases {
-		c := c
-
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -687,17 +731,21 @@ func TestFindMulti(t *testing.T) {
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
-			idxs, err := f.FindMulti(
-				tracks,
-				func(i int) string {
-					return tracks[i].Name
-				},
+			opts := append([]fuzzyfinder.Option{
 				fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
 					if i == -1 {
 						return "not found"
 					}
 					return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
 				}),
+			}, c.opts...)
+
+			idxs, err := f.FindMulti(
+				tracks,
+				func(i int) string {
+					return tracks[i].Name
+				},
+				opts...,
 			)
 			if c.abort {
 				if !errors.Is(err, fuzzyfinder.ErrAbort) {
@@ -708,9 +756,13 @@ func TestFindMulti(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Find must not return an error, but got '%s'", err)
 			}
-			expectedSelectedNum := len(c.expected)
-			if n := len(idxs); n != expectedSelectedNum {
-				t.Errorf("expected the number of selected items is %d, but actual %d", expectedSelectedNum, n)
+			if len(idxs) != len(c.expected) {
+				t.Fatalf("selected count %d, want %d idxs=%v", len(idxs), len(c.expected), idxs)
+			}
+			for i, want := range c.expected {
+				if idxs[i] != want {
+					t.Fatalf("selected[%d]=%d, want %d full=%v", i, idxs[i], want, idxs)
+				}
 			}
 		})
 	}
@@ -795,6 +847,14 @@ func keys(inputs ...input) []tcell.Event {
 		k = append(k, key(in))
 	}
 	return k
+}
+
+func repeatKey(k tcell.Key, n int) []input {
+	out := make([]input, n)
+	for i := range n {
+		out[i] = input{k, rune(k), tcell.ModNone}
+	}
+	return out
 }
 
 type input struct {

@@ -14,6 +14,7 @@ type opt struct {
 	hotReloadLock       sync.Locker
 	promptString        string
 	header              string
+	promptPosition      promptPosition
 	beginAtTop          bool
 	context             context.Context
 	query               string
@@ -94,9 +95,20 @@ const (
 	CursorPositionTop
 )
 
-// WithCursorPosition sets the initial position of the cursor
-//
-// If Find is called with WithCursorPosition and WithPreselected, the cursor will be positioned at the first preselected item.
+type promptPosition int
+
+const (
+	PromptPositionBottom promptPosition = iota
+	PromptPositionTop
+)
+
+// WithCursorPosition sets which matched item starts selected.
+// CursorPositionBottom selects matched index 0 nearest the prompt.
+// CursorPositionTop selects the last matched index farthest from the prompt.
+// With prompt-top Bottom is visual top and Top is visual bottom.
+// With prompt-bottom Bottom is visual bottom and Top is visual top.
+// Default begin-at stays near-prompt for prompt-bottom.
+// If Find is called with WithCursorPosition and WithPreselected the cursor is at the first preselected item.
 func WithCursorPosition(position cursorPosition) Option {
 	return func(o *opt) {
 		switch position {
@@ -105,6 +117,14 @@ func WithCursorPosition(position cursorPosition) Option {
 		case CursorPositionBottom:
 			o.beginAtTop = false
 		}
+	}
+}
+
+// WithPromptPosition places the prompt, header and count block at the top or bottom.
+// Zero-value and PromptPositionBottom keep the default bottom layout.
+func WithPromptPosition(p promptPosition) Option {
+	return func(o *opt) {
+		o.promptPosition = p
 	}
 }
 

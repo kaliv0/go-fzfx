@@ -132,10 +132,18 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	// Copy so later in-place matched edits cannot corrupt allMatched.
 	f.state.matched = append([]matching.Matched(nil), matched...)
 
-	// If no preselected item is found and beginAtTop is true, set the cursor to the last item
-	if !cursorPositioned && opt.beginAtTop {
-		f.state.cursorY = len(f.state.matched) - 1
-		f.state.y = len(f.state.matched) - 1
+	// If no preselected item is found and beginAtTop is true, set the cursor to the last item.
+	// Clamp cursorY to the item band so the far-from-prompt row stays on screen.
+	if !cursorPositioned && opt.beginAtTop && len(f.state.matched) > 0 {
+		last := len(f.state.matched) - 1
+		f.state.y = last
+		_, height := f.term.Size()
+		lay := newScreenLayout(height, len(opt.header) > 0, opt.promptPosition)
+		if lay.maxCursorY < 0 {
+			f.state.cursorY = 0
+		} else {
+			f.state.cursorY = min(last, lay.maxCursorY)
+		}
 	}
 
 	if !isInTesting() {
@@ -190,7 +198,8 @@ func (f *finder) _draw() {
 		maxWidth = previewSplitX(width, f.opt.previewWidthPercent) - 1
 	}
 
-	maxHeight := height
+	hasHeader := len(f.opt.header) > 0
+	lay := newScreenLayout(height, hasHeader, f.opt.promptPosition)
 
 	// prompt line
 	var promptLinePad int
@@ -200,7 +209,7 @@ func (f *finder) _draw() {
 			Foreground(tcell.ColorBlue).
 			Background(tcell.ColorDefault)
 
-		f.term.SetContent(promptLinePad, maxHeight-1, r, nil, style)
+		f.term.SetContent(promptLinePad, lay.promptY, r, nil, style)
 		promptLinePad++
 	}
 	var r rune
@@ -212,24 +221,21 @@ func (f *finder) _draw() {
 			Bold(true)
 
 		// Add a space between '>' and runes.
-		f.term.SetContent(promptLinePad+w, maxHeight-1, r, nil, style)
+		f.term.SetContent(promptLinePad+w, lay.promptY, r, nil, style)
 		w += runewidth.RuneWidth(r)
 	}
-	f.term.ShowCursor(promptLinePad+f.state.cursorX, maxHeight-1)
-
-	maxHeight--
+	f.term.ShowCursor(promptLinePad+f.state.cursorX, lay.promptY)
 
 	// Header line
-	if len(f.opt.header) > 0 {
+	if hasHeader {
 		w = 0
 		for _, r := range runewidth.Truncate(f.opt.header, maxWidth-2, "..") {
 			style := tcell.StyleDefault.
 				Foreground(tcell.ColorGreen).
 				Background(tcell.ColorDefault)
-			f.term.SetContent(2+w, maxHeight-1, r, nil, style)
+			f.term.SetContent(2+w, lay.headerY, r, nil, style)
 			w += runewidth.RuneWidth(r)
 		}
-		maxHeight--
 	}
 
 	// Number line
@@ -238,29 +244,28 @@ func (f *finder) _draw() {
 			Foreground(tcell.ColorYellow).
 			Background(tcell.ColorDefault)
 
-		f.term.SetContent(2+i, maxHeight-1, r, nil, style)
+		f.term.SetContent(2+i, lay.countY, r, nil, style)
 	}
-	maxHeight--
 
 	// Item lines
-	itemAreaHeight := maxHeight - 1
 	matched := f.state.matched
 	offset := f.state.cursorY
 	y := f.state.y
-	// From the first (the most bottom) item in the item lines to the end.
+	// From the first item nearest the prompt in the item lines to the end.
 	matched = matched[y-offset:]
 
 	for i, m := range matched {
-		if i > itemAreaHeight {
+		if i > lay.maxCursorY {
 			break
 		}
+		row := lay.itemY(i)
 		if i == f.state.cursorY {
 			style := tcell.StyleDefault.
 				Foreground(tcell.ColorRed).
 				Background(tcell.ColorBlack)
 
-			f.term.SetContent(0, maxHeight-1-i, '>', nil, style)
-			f.term.SetContent(1, maxHeight-1-i, ' ', nil, style)
+			f.term.SetContent(0, row, '>', nil, style)
+			f.term.SetContent(1, row, ' ', nil, style)
 		}
 
 		if f.opt.multi {
@@ -269,7 +274,7 @@ func (f *finder) _draw() {
 					Foreground(tcell.ColorRed).
 					Background(tcell.ColorBlack)
 
-				f.term.SetContent(1, maxHeight-1-i, '>', nil, style)
+				f.term.SetContent(1, row, '>', nil, style)
 			}
 		}
 
@@ -310,11 +315,11 @@ func (f *finder) _draw() {
 			rw := runewidth.RuneWidth(r)
 			// Shorten item cells.
 			if w+rw+2 > maxWidth {
-				f.term.SetContent(w, maxHeight-1-i, '.', nil, style)
-				f.term.SetContent(w+1, maxHeight-1-i, '.', nil, style)
+				f.term.SetContent(w, row, '.', nil, style)
+				f.term.SetContent(w+1, row, '.', nil, style)
 				break
 			} else {
-				f.term.SetContent(w, maxHeight-1-i, r, nil, style)
+				f.term.SetContent(w, row, r, nil, style)
 				w += rw
 			}
 		}
@@ -529,9 +534,8 @@ func (f *finder) readKey(ctx context.Context) error {
 
 	_, screenHeight := f.term.Size()
 	matchedLinesCount := len(f.state.matched)
-
-	// Max number of lines to scroll by using PgUp and PgDn
-	var pageScrollBy = screenHeight - 3
+	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition)
+	pageScrollBy := lay.pageScrollBy
 
 	switch e := e.(type) {
 	case *tcell.EventKey:
@@ -594,26 +598,13 @@ func (f *finder) readKey(ctx context.Context) error {
 			f.state.cursorX = 0
 			f.state.x = 0
 		case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
-			if f.state.y+1 < matchedLinesCount {
-				f.state.y++
-			}
-			if f.state.cursorY+1 < min(matchedLinesCount, screenHeight-2) {
-				f.state.cursorY++
-			}
+			f.moveCursorScreen(1, matchedLinesCount, lay)
 		case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
-			if f.state.y > 0 {
-				f.state.y--
-			}
-			if f.state.cursorY-1 >= 0 {
-				f.state.cursorY--
-			}
+			f.moveCursorScreen(-1, matchedLinesCount, lay)
 		case tcell.KeyPgUp:
-			f.state.y += min(pageScrollBy, matchedLinesCount-1-f.state.y)
-			maxCursorY := min(screenHeight-3, matchedLinesCount-1)
-			f.state.cursorY += min(pageScrollBy, maxCursorY-f.state.cursorY)
+			f.moveCursorScreen(pageScrollBy, matchedLinesCount, lay)
 		case tcell.KeyPgDn:
-			f.state.y -= min(pageScrollBy, f.state.y)
-			f.state.cursorY -= min(pageScrollBy, f.state.cursorY)
+			f.moveCursorScreen(-pageScrollBy, matchedLinesCount, lay)
 		case tcell.KeyTab:
 			if !f.opt.multi {
 				return nil
@@ -625,6 +616,7 @@ func (f *finder) readKey(ctx context.Context) error {
 				f.state.selection[idx] = f.state.selectionIdx
 				f.state.selectionIdx++
 			}
+			// Tab always steps toward near-prompt matched index, not screen direction.
 			if f.state.y > 0 {
 				f.state.y--
 			}
@@ -650,9 +642,9 @@ func (f *finder) readKey(ctx context.Context) error {
 		f.term.Clear()
 
 		width, height := f.term.Size()
-		itemAreaHeight := height - 2 - 1
-		if itemAreaHeight >= 0 && f.state.cursorY > itemAreaHeight {
-			f.state.cursorY = itemAreaHeight
+		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition)
+		if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
+			f.state.cursorY = lay.maxCursorY
 		}
 
 		maxLineWidth := width - 2 - 1
@@ -668,6 +660,29 @@ func (f *finder) readKey(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// moveCursorScreen moves selection by delta in screen direction.
+// Positive delta is visually up. Prompt-top flips the matched-index step.
+func (f *finder) moveCursorScreen(delta int, matchedLinesCount int, lay screenLayout) {
+	if delta == 0 || matchedLinesCount == 0 {
+		return
+	}
+	step := delta
+	if lay.promptTop {
+		step = -delta
+	}
+	if step > 0 {
+		f.state.y += min(step, matchedLinesCount-1-f.state.y)
+		maxCursorY := min(lay.maxCursorY, matchedLinesCount-1)
+		if maxCursorY >= 0 {
+			f.state.cursorY += min(step, maxCursorY-f.state.cursorY)
+		}
+		return
+	}
+	step = -step
+	f.state.y -= min(step, f.state.y)
+	f.state.cursorY -= min(step, f.state.cursorY)
 }
 
 func (f *finder) notifyFilter(query string, matchCount int) {
