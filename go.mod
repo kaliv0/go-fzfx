@@ -5,7 +5,6 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/ktr0731/go-ansisgr v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
-	github.com/nsf/termbox-go v1.1.2
 )
 
 require (
