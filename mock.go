@@ -119,8 +119,12 @@ func (f *finder) UseMockedTerminalV2() *TerminalMock {
 		simScreen: screen,
 	}
 	f.term = m
+	f.syncUI = true
 	return m
 }
+
+// Fini leaves the simulation screen available for GetResult.
+func (m *TerminalMock) Fini() {}
 
 // parseAttrV2 parses color and attribute for testing.
 func parseAttrV2(fg, bg tcell.Color, attr tcell.AttrMask) string {

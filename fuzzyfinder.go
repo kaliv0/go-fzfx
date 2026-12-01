@@ -6,7 +6,6 @@ package fuzzyfinder
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"reflect"
 	"sort"
@@ -73,6 +72,9 @@ type finder struct {
 	previewCacheWidth  int
 	previewCacheHeight int
 	previewCacheText   string
+
+	// syncUI is true when a mocked terminal is installed. Draw and event filter run inline.
+	syncUI bool
 }
 
 func newFinder() *finder {
@@ -155,7 +157,7 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 		}
 	}
 
-	if !isInTesting() {
+	if !f.syncUI {
 		f.drawTimer = time.AfterFunc(0, func() {
 			f.stateMu.Lock()
 			f._draw()
@@ -511,14 +513,13 @@ func (f *finder) draw(d time.Duration) {
 	f.stateMu.Lock()
 	defer f.stateMu.Unlock()
 
-	if isInTesting() {
-		// Don't use goroutine scheduling.
+	if f.syncUI {
 		f._draw()
 		f._drawPreview()
 		f.term.Show()
-	} else {
-		f.drawTimer.Reset(d)
+		return
 	}
+	f.drawTimer.Reset(d)
 }
 
 // truncateRunesToWidth keeps the longest prefix with per-rune width at most maxWidth.
@@ -922,10 +923,7 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 	if err := f.initFinder(items, matched, opt); err != nil {
 		return nil, fmt.Errorf("failed to initialize the fuzzy finder: %w", err)
 	}
-
-	if !isInTesting() {
-		defer f.term.Fini()
-	}
+	defer f.term.Fini()
 
 	close(inited)
 
@@ -933,17 +931,19 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 		return []int{f.state.matched[0].Idx}, nil
 	}
 
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-f.eventCh:
-				f.filter()
-				f.draw(0)
+	if !f.syncUI {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-f.eventCh:
+					f.filter()
+					f.draw(0)
+				}
 			}
-		}
-	}()
+		}()
+	}
 
 	for {
 		select {
@@ -953,9 +953,8 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 			f.draw(10 * time.Millisecond)
 
 			err := f.readKey(ctx)
-			// hack for earning time to filter exec
-			if isInTesting() {
-				time.Sleep(50 * time.Millisecond)
+			if f.syncUI {
+				f.syncPendingFilter()
 			}
 			switch {
 			case errors.Is(err, ErrAbort):
@@ -1026,8 +1025,16 @@ func (f *finder) FindMulti(slice interface{}, itemFunc func(i int) string, opts 
 	return res, err
 }
 
-func isInTesting() bool {
-	return flag.Lookup("test.v") != nil
+func (f *finder) syncPendingFilter() {
+	for {
+		select {
+		case <-f.eventCh:
+			f.filter()
+			f.draw(0)
+		default:
+			return
+		}
+	}
 }
 
 func consumeIterator(iter *ansisgr.Iterator, r rune) {

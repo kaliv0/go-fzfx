@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/google/go-cmp/cmp"
@@ -337,8 +336,6 @@ func TestFind_hotReload(t *testing.T) {
 				return tracks[i].Name
 			},
 			fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
-				// Hack, wait until updateItems is called.
-				time.Sleep(50 * time.Millisecond)
 				mu.RLock()
 				defer mu.RUnlock()
 				if i == -1 {
@@ -373,8 +370,6 @@ func TestFind_hotReloadLock(t *testing.T) {
 				return tracks[i].Name
 			},
 			fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
-				// Hack, wait until updateItems is called.
-				time.Sleep(50 * time.Millisecond)
 				mu.RLock()
 				defer mu.RUnlock()
 				if i == -1 {
