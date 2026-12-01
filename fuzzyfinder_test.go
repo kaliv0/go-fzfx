@@ -444,6 +444,51 @@ func TestFind_WithPreviewWindow(t *testing.T) {
 	}
 }
 
+func TestFind_WithPreviewWidthPercent(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		percent int
+		events  []tcell.Event
+	}{
+		"30 percent": {percent: 30},
+		"70 percent": {percent: 70},
+		"narrow terminal clamp": {
+			percent: 99,
+			events:  []tcell.Event{tcell.NewEventResize(10, 10)},
+		},
+	}
+
+	for name, c := range cases {
+		c := c
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := fuzzyfinder.NewWithMockedTerminal()
+			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
+			term.SetEventsV2(events...)
+
+			assertWithGolden(t, func(t *testing.T) string {
+				_, err := f.Find(
+					tracks,
+					func(i int) string {
+						return tracks[i].Name
+					},
+					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+						return "foo"
+					}),
+					fuzzyfinder.WithPreviewWidthPercent(c.percent),
+				)
+				if err != nil {
+					t.Fatalf("Find must not return an error, but got '%s'", err)
+				}
+				return term.GetResult()
+			})
+		})
+	}
+}
+
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 

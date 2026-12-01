@@ -17,8 +17,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/ktr0731/go-ansisgr"
 	"github.com/kaliv0/go-fzfx/matching"
+	"github.com/ktr0731/go-ansisgr"
 	runewidth "github.com/mattn/go-runewidth"
 )
 
@@ -187,7 +187,7 @@ func (f *finder) _draw() {
 
 	maxWidth := width
 	if f.opt.previewFunc != nil {
-		maxWidth = width/2 - 1
+		maxWidth = previewSplitX(width, f.opt.previewWidthPercent) - 1
 	}
 
 	maxHeight := height
@@ -321,12 +321,24 @@ func (f *finder) _draw() {
 	}
 }
 
+func previewSplitX(width, percent int) int {
+	const minSplit, minPreview = 2, 4
+	p := min(99, max(1, percent))
+	// percent is preview width, so the list-side split is the complement.
+	raw := width * (100 - p) / 100
+	if width < minSplit+minPreview {
+		return max(1, min(width-1, raw))
+	}
+	return max(minSplit, min(width-minPreview, raw))
+}
+
 func (f *finder) _drawPreview() {
 	if f.opt.previewFunc == nil {
 		return
 	}
 
 	width, height := f.term.Size()
+	splitX := previewSplitX(width, f.opt.previewWidthPercent)
 	var idx int
 	if len(f.state.matched) == 0 {
 		idx = -1
@@ -337,10 +349,10 @@ func (f *finder) _drawPreview() {
 	iter := ansisgr.NewIterator(f.opt.previewFunc(idx, width, height))
 
 	// top line
-	for i := width / 2; i < width; i++ {
+	for i := splitX; i < width; i++ {
 		var r rune
 		switch {
-		case i == width/2:
+		case i == splitX:
 			r = '┌'
 		case i == width-1:
 			r = '┐'
@@ -355,10 +367,10 @@ func (f *finder) _drawPreview() {
 		f.term.SetContent(i, 0, r, nil, style)
 	}
 	// bottom line
-	for i := width / 2; i < width; i++ {
+	for i := splitX; i < width; i++ {
 		var r rune
 		switch {
-		case i == width/2:
+		case i == splitX:
 			r = '└'
 		case i == width-1:
 			r = '┘'
@@ -378,11 +390,11 @@ func (f *finder) _drawPreview() {
 	for h := 1; h < height-1; h++ {
 		// donePreviewLine indicates the preview string of the current line identified by h is already drawn.
 		var donePreviewLine bool
-		w := width / 2
-		for i := width / 2; i < width; i++ {
+		w := splitX
+		for i := splitX; i < width; i++ {
 			switch {
 			// Left vertical line.
-			case i == width/2:
+			case i == splitX:
 				style := tcell.StyleDefault.
 					Foreground(tcell.ColorBlack).
 					Background(tcell.ColorDefault)
@@ -396,7 +408,7 @@ func (f *finder) _drawPreview() {
 				f.term.SetContent(i, h, vline, nil, style)
 				w += wvline
 			// Spaces between left and right vertical lines.
-			case w == width/2+wvline, w == width-1-wvline:
+			case w == splitX+wvline, w == width-1-wvline:
 				style := tcell.StyleDefault.
 					Foreground(tcell.ColorDefault).
 					Background(tcell.ColorDefault)

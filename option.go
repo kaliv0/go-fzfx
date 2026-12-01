@@ -6,19 +6,20 @@ import (
 )
 
 type opt struct {
-	mode          mode
-	previewFunc   func(i, width, height int) string
-	multi         bool
-	hotReload     bool
-	hotReloadLock sync.Locker
-	promptString  string
-	header        string
-	beginAtTop    bool
-	context       context.Context
-	query         string
-	selectOne     bool
-	preselected   func(i int) bool
-	onFilter      func(query string, matchCount int)
+	mode                mode
+	previewFunc         func(i, width, height int) string
+	previewWidthPercent int
+	multi               bool
+	hotReload           bool
+	hotReloadLock       sync.Locker
+	promptString        string
+	header              string
+	beginAtTop          bool
+	context             context.Context
+	query               string
+	selectOne           bool
+	preselected         func(i int) bool
+	onFilter            func(query string, matchCount int)
 }
 
 type mode int
@@ -35,9 +36,10 @@ const (
 )
 
 var defaultOption = opt{
-	promptString:  "> ",
-	hotReloadLock: &sync.Mutex{}, // this won't resolve the race condition but avoid nil panic
-	preselected:   func(i int) bool { return false },
+	promptString:        "> ",
+	hotReloadLock:       &sync.Mutex{}, // this won't resolve the race condition but avoid nil panic
+	preselected:         func(i int) bool { return false },
+	previewWidthPercent: 50,
 }
 
 // Option represents available fuzzy-finding options.
@@ -61,6 +63,15 @@ func WithMode(m mode) Option {
 func WithPreviewWindow(f func(i, width, height int) string) Option {
 	return func(o *opt) {
 		o.previewFunc = f
+	}
+}
+
+// WithPreviewWidthPercent sets the preview pane width as a percent of the terminal width.
+// Values are clamped to 1-99. Default is 50. This does not enable the preview by itself.
+// Preview callback width and height stay the full terminal size.
+func WithPreviewWidthPercent(p int) Option {
+	return func(o *opt) {
+		o.previewWidthPercent = min(99, max(1, p))
 	}
 }
 
