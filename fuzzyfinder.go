@@ -722,6 +722,41 @@ func sameItems(a, b []string) bool {
 	return &a[0] == &b[0]
 }
 
+func makeMatched(n int) []matching.Matched {
+	matched := make([]matching.Matched, n)
+	for i := range n {
+		matched[i] = matching.Matched{Idx: i} //nolint:exhaustivestruct
+	}
+	return matched
+}
+
+func makeItems(sliceLen int, itemFunc func(int) string) ([]string, []matching.Matched) {
+	items := make([]string, sliceLen)
+	for i := range sliceLen {
+		items[i] = itemFunc(i)
+	}
+	return items, makeMatched(sliceLen)
+}
+
+// syncHotReloadItems builds fresh items and allMatched for curr.
+// Growth copies cached item strings for the prefix and calls itemFunc only for the suffix.
+// Shrink rebuilds via itemFunc. Equal length is a no-op.
+func syncHotReloadItems(cached []string, prev, curr int, itemFunc func(int) string) ([]string, []matching.Matched, bool) {
+	if curr == prev {
+		return nil, nil, false
+	}
+	if curr < prev {
+		items, matched := makeItems(curr, itemFunc)
+		return items, matched, true
+	}
+	items := make([]string, curr)
+	copy(items, cached[:prev])
+	for i := prev; i < curr; i++ {
+		items[i] = itemFunc(i)
+	}
+	return items, makeMatched(curr), true
+}
+
 func (f *finder) filter() {
 	f.stateMu.RLock()
 	input := string(f.state.input)
@@ -818,16 +853,6 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 		return nil, fmt.Errorf("the first argument must be a slice, but got %T", slice)
 	}
 
-	makeItems := func(sliceLen int) ([]string, []matching.Matched) {
-		items := make([]string, sliceLen)
-		matched := make([]matching.Matched, sliceLen)
-		for i := 0; i < sliceLen; i++ {
-			items[i] = itemFunc(i)
-			matched[i] = matching.Matched{Idx: i} //nolint:exhaustivestruct
-		}
-		return items, matched
-	}
-
 	var (
 		items   []string
 		matched []matching.Matched
@@ -847,13 +872,13 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 	if opt.hotReload && rv.Kind() == reflect.Ptr {
 		opt.hotReloadLock.Lock()
 		rvv := reflect.Indirect(rv)
-		items, matched = makeItems(rvv.Len())
+		items, matched = makeItems(rvv.Len(), itemFunc)
 		opt.hotReloadLock.Unlock()
 
 		go func() {
 			<-inited
 
-			var prev int
+			prev := len(items)
 			for {
 				select {
 				case <-ctx.Done():
@@ -861,17 +886,19 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 				case <-time.After(30 * time.Millisecond):
 					opt.hotReloadLock.Lock()
 					curr := rvv.Len()
-					if prev != curr {
-						items, matched = makeItems(curr)
-						f.updateItems(items, matched)
-					}
+					next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
 					opt.hotReloadLock.Unlock()
+					if !changed {
+						continue
+					}
+					f.updateItems(next, nextMatched)
+					items = next
 					prev = curr
 				}
 			}
 		}()
 	} else {
-		items, matched = makeItems(rv.Len())
+		items, matched = makeItems(rv.Len(), itemFunc)
 	}
 
 	if err := f.initFinder(items, matched, opt); err != nil {

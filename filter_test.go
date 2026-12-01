@@ -23,11 +23,7 @@ func matchOptsFrom(o opt) []matching.Option {
 }
 
 func allMatchedFor(items []string) []matching.Matched {
-	all := make([]matching.Matched, len(items))
-	for i := range items {
-		all[i] = matching.Matched{Idx: i}
-	}
-	return all
+	return makeMatched(len(items))
 }
 
 func initTestFinder(t *testing.T, items []string, opt opt) *finder {
@@ -628,4 +624,161 @@ func TestFilter_sameTickQueryAppendAndItemGrowth(t *testing.T) {
 
 func hasPrefixLonger(input, last string) bool {
 	return last != "" && strings.HasPrefix(input, last) && len(input) > len(last)
+}
+
+func spyItemFunc(src []string) (func(int) string, []int) {
+	calls := make([]int, len(src))
+	return func(i int) string {
+		calls[i]++
+		return src[i]
+	}, calls
+}
+
+func TestSyncHotReloadItems(t *testing.T) {
+	t.Parallel()
+
+	full := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+
+	cases := []struct {
+		name      string
+		cachedLen int
+		curr      int
+		wantCalls []int
+	}{
+		{
+			name:      "equal length no-op",
+			cachedLen: 3,
+			curr:      3,
+			wantCalls: []int{0, 0, 0, 0, 0},
+		},
+		{
+			name:      "growth suffix only",
+			cachedLen: 3,
+			curr:      5,
+			wantCalls: []int{0, 0, 0, 1, 1},
+		},
+		{
+			name:      "shrink full rebuild",
+			cachedLen: 5,
+			curr:      2,
+			wantCalls: []int{1, 1, 0, 0, 0},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cached := append([]string(nil), full[:tc.cachedLen]...)
+			itemFunc, calls := spyItemFunc(full)
+			got, gotMatched, changed := syncHotReloadItems(cached, tc.cachedLen, tc.curr, itemFunc)
+
+			if tc.curr == tc.cachedLen {
+				if changed {
+					t.Fatal("equal length reported changed")
+				}
+				if got != nil || gotMatched != nil {
+					t.Fatalf("equal length returned slices items=%v matched=%v", got, gotMatched)
+				}
+			} else {
+				if !changed {
+					t.Fatal("length change reported unchanged")
+				}
+				wantItems, wantMatched := makeItems(tc.curr, func(i int) string { return full[i] })
+				if diff := cmp.Diff(wantItems, got); diff != "" {
+					t.Fatalf("items != full rebuild (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff(wantMatched, gotMatched, matchedCmpOpts()); diff != "" {
+					t.Fatalf("allMatched != full rebuild (-want +got):\n%s", diff)
+				}
+				if len(got) > 0 && len(cached) > 0 && &got[0] == &cached[0] {
+					t.Fatal("growth or shrink reused live cached backing")
+				}
+			}
+
+			if diff := cmp.Diff(tc.wantCalls, calls); diff != "" {
+				t.Fatalf("itemFunc call counts (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestSyncHotReloadItems_growthFilterEqualsP1a(t *testing.T) {
+	t.Parallel()
+
+	base := []string{"apple", "banana", "grape"}
+	full := []string{"apple", "banana", "grape", "apricot", "pineapple"}
+	query := "ap"
+
+	itemFunc, _ := spyItemFunc(full)
+	extended, extendedAll, changed := syncHotReloadItems(base, len(base), len(full), itemFunc)
+	if !changed {
+		t.Fatal("growth reported unchanged")
+	}
+
+	opt := defaultOption
+	opt.query = query
+	fInc := initTestFinder(t, base, opt)
+	fInc.updateItems(extended, extendedAll)
+	fInc.filter()
+
+	optFull := defaultOption
+	optFull.query = query
+	fFull := initTestFinder(t, full, optFull)
+
+	got := snapshotMatched(fInc)
+	want := snapshotMatched(fFull)
+	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+		t.Fatalf("growth then filter != P1a full rescan (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncHotReloadItems_concurrentWithFilter(t *testing.T) {
+	t.Parallel()
+
+	base := []string{"apple", "apricot", "banana", "grape"}
+	full := []string{"apple", "apricot", "banana", "grape", "apex", "apply"}
+	opt := defaultOption
+	opt.query = "ap"
+	f := initTestFinder(t, base, opt)
+
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-f.eventCh:
+			case <-done:
+				return
+			}
+		}
+	}()
+	defer close(done)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			f.filter()
+		}()
+		go func() {
+			defer wg.Done()
+			itemFunc, _ := spyItemFunc(full)
+			next, nextAll, changed := syncHotReloadItems(base, len(base), len(full), itemFunc)
+			if changed {
+				f.updateItems(next, nextAll)
+			}
+		}()
+	}
+	wg.Wait()
+
+	f.filter()
+	got := snapshotMatched(f)
+	f.stateMu.RLock()
+	items := append([]string(nil), f.state.items...)
+	f.stateMu.RUnlock()
+	want := matching.FindAll("ap", items, matchOptsFrom(opt)...)
+	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+		t.Fatalf("after concurrent hot-reload sync matched != full (-want +got):\n%s", diff)
+	}
 }
