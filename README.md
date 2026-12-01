@@ -3,9 +3,24 @@
 [![PkgGoDev](https://pkg.go.dev/badge/github.com/kaliv0/go-fzfx)](https://pkg.go.dev/github.com/kaliv0/go-fzfx)
 [![GitHub Actions](https://github.com/kaliv0/go-fzfx/workflows/main/badge.svg)](https://github.com/kaliv0/go-fzfx/actions)
 
-Fork of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder) with Homie-oriented hooks and layout options.
+Fork of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder) used by [Homie](https://github.com/kaliv0/homie). The Go module path is `github.com/kaliv0/go-fzfx`; the import package name remains `fuzzyfinder`.
+
+```go
+import fuzzyfinder "github.com/kaliv0/go-fzfx"
+```
 
 `go-fzfx` is a Go library that provides fuzzy-finding with an fzf-like terminal user interface.
+
+This fork adds:
+
+- `WithOnFilter` — callback after each filter pass `(query, matchCount)`
+- `WithPromptPosition` — prompt/header/count at top or bottom
+- `WithPreviewWidthPercent` — preview pane width as a percent of the terminal
+- Always-on tiered ranking: exact > prefix > contiguous > fuzzy
+- `WithMatchStrategy` / `MatchExact` — contiguous substring matching that skips Smith-Waterman
+- Incremental filter for append-only item growth and query-suffix append (internal; full rescan otherwise)
+
+See [PLAN.md](PLAN.md) for the full roadmap and design notes.
 
 ![](https://user-images.githubusercontent.com/12953836/52424222-e1edc900-2b3c-11e9-8158-8e193844252a.png)
 
@@ -18,7 +33,7 @@ $ go get github.com/kaliv0/go-fzfx
 `go-fzfx` provides two functions, `Find` and `FindMulti`.
 `FindMulti` can select multiple lines. It is similar to `fzf -m`.
 
-This is [an example](//github.com/kaliv0/go-fzfx/blob/master/example/track/main.go) of `FindMulti`.
+This is [an example](https://github.com/kaliv0/go-fzfx/blob/main/example/track/main.go) of `FindMulti`.
 
 ``` go
 type Track struct {
@@ -90,6 +105,9 @@ idxs, err := fuzzyfinder.FindMulti(
 ```
 
 ## Motivation
+
+The Motivation section below is inherited from upstream and continues that design rationale; `go-fzfx` did not originate the library.
+
 Fuzzy-finder command-line tools such that
 [fzf](https://github.com/junegunn/fzf), [fzy](https://github.com/jhawthorn/fzy), or [skim](https://github.com/lotabout/skim)
 are very powerful to find out specified lines interactively.

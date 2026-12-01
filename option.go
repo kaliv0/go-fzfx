@@ -180,7 +180,7 @@ func WithQuery(s string) Option {
 	}
 }
 
-// WithQuery enables to set the initial query.
+// WithSelectOne returns immediately when exactly one item matches.
 func WithSelectOne() Option {
 	return func(o *opt) {
 		o.selectOne = true
