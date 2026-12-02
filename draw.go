@@ -220,7 +220,7 @@ func drawCountLabel(term terminal, label string, x0, x1, y int) {
 	}
 	start := x0 + 1 + (inner-len(runes))/2
 	style := tcell.StyleDefault.
-		Foreground(tcell.ColorYellow).
+		Foreground(tcell.ColorBlue).
 		Background(tcell.ColorDefault)
 	for i, r := range runes {
 		term.SetContent(start+i, y, r, nil, style)
