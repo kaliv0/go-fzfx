@@ -9,8 +9,13 @@ generate:
 	go generate ./...
 
 .PHONY: tools
-tools:
-	@cat tools/tools.go | grep -E '^\s*_\s.*' | awk '{ print $$2 }' | xargs go install
+tools: $(GOBIN)/gocredits
+
+# gocredits is required by make test / credits. goreleaser stays in tools.go
+# for module pinning but is not installed here (current pin does not build).
+$(GOBIN)/gocredits:
+	@mkdir -p $(GOBIN)
+	@cd tools && go install github.com/Songmu/gocredits/cmd/gocredits
 
 .PHONY: build
 build:
@@ -24,7 +29,7 @@ format:
 	go mod tidy
 
 .PHONY: credits
-credits:
+credits: $(GOBIN)/gocredits
 	gocredits -skip-missing . > CREDITS
 
 .PHONY: unit-test
