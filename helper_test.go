@@ -102,16 +102,16 @@ func TestNewScreenLayout(t *testing.T) {
 		{
 			name:   "top no header h10",
 			height: 10, hasHeader: false, pos: PromptPositionTop,
-			promptY: 0, headerY: -1, countY: 1, itemBaseY: 2, itemDir: 1,
+			promptY: 0, headerY: -1, countY: 9, itemBaseY: 1, itemDir: 1,
 			maxCursorY: 7, pageScroll: 7, promptTop: true,
-			item0Y: 2, item1Y: 3,
+			item0Y: 1, item1Y: 2,
 		},
 		{
 			name:   "top header h10",
 			height: 10, hasHeader: true, pos: PromptPositionTop,
-			promptY: 0, headerY: 1, countY: 2, itemBaseY: 3, itemDir: 1,
+			promptY: 0, headerY: 1, countY: 9, itemBaseY: 2, itemDir: 1,
 			maxCursorY: 6, pageScroll: 6, promptTop: true,
-			item0Y: 3, item1Y: 4,
+			item0Y: 2, item1Y: 3,
 		},
 		{
 			name:   "bottom no header h2",
@@ -123,9 +123,9 @@ func TestNewScreenLayout(t *testing.T) {
 		{
 			name:   "top header h3",
 			height: 3, hasHeader: true, pos: PromptPositionTop,
-			promptY: 0, headerY: 1, countY: 2, itemBaseY: 3, itemDir: 1,
+			promptY: 0, headerY: 1, countY: 2, itemBaseY: 2, itemDir: 1,
 			maxCursorY: -1, pageScroll: 0, promptTop: true,
-			item0Y: 3, item1Y: 4,
+			item0Y: 2, item1Y: 3,
 		},
 		{
 			name:   "zero-value position is bottom",

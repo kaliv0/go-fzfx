@@ -33,12 +33,11 @@ func newScreenLayout(height int, hasHeader bool, pos promptPosition) screenLayou
 			headerY = y
 			y++
 		}
-		countY := y
-		y++
+		// Count stays under the item band
 		return screenLayout{
 			promptY:      0,
 			headerY:      headerY,
-			countY:       countY,
+			countY:       height - 1,
 			itemBaseY:    y,
 			itemDir:      1,
 			maxCursorY:   maxCursorY,
