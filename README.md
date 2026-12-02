@@ -18,6 +18,8 @@ This fork adds:
 - `WithPreviewWidthPercent` — preview pane width as a percent of the terminal
 - Always-on tiered ranking: exact > prefix > contiguous > fuzzy
 - `WithMatchStrategy` / `MatchExact` — contiguous substring matching that skips Smith-Waterman
+- `WithPreviewMaxLines` — shrink preview frame to N content rows, prompt-aligned (`<= 0` keeps full height)
+- `WithBorderedLayout` — opt-in bare frames around the item list and prompt line
 - Incremental filter for append-only item growth and query-suffix append (internal; full rescan otherwise)
 
 See [PLAN.md](PLAN.md) for the full roadmap and design notes.

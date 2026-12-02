@@ -573,6 +573,130 @@ func TestFind_WithPreviewWidthPercent(t *testing.T) {
 	}
 }
 
+func TestFind_WithPreviewMaxLines(t *testing.T) {
+	t.Parallel()
+
+	previewLines := strings.Join([]string{
+		"line1", "line2", "line3", "line4", "line5",
+		"line6", "line7", "line8", "line9", "line10",
+	}, "\n")
+
+	cases := map[string]struct {
+		maxLines int
+		opts     []fuzzyfinder.Option
+	}{
+		"prompt bottom": {
+			maxLines: 3,
+		},
+		"prompt top": {
+			maxLines: 3,
+			opts:     []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+		},
+		"clamp to terminal height": {
+			maxLines: 20,
+		},
+	}
+
+	for name, c := range cases {
+		c := c
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := fuzzyfinder.NewWithMockedTerminal()
+			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
+			term.SetEventsV2(events...)
+
+			assertWithGolden(t, func(t *testing.T) string {
+				opts := append([]fuzzyfinder.Option{
+					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+						return previewLines
+					}),
+					fuzzyfinder.WithPreviewMaxLines(c.maxLines),
+				}, c.opts...)
+				_, err := f.Find(
+					tracks,
+					func(i int) string {
+						return tracks[i].Name
+					},
+					opts...,
+				)
+				if err != nil {
+					t.Fatalf("Find must not return an error, but got '%s'", err)
+				}
+				return term.GetResult()
+			})
+		})
+	}
+}
+
+func TestFind_WithBorderedLayout(t *testing.T) {
+	t.Parallel()
+
+	previewLines := strings.Join([]string{
+		"line1", "line2", "line3", "line4", "line5",
+	}, "\n")
+
+	cases := map[string]struct {
+		opts []fuzzyfinder.Option
+	}{
+		"prompt bottom": {},
+		"prompt top": {
+			opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+		},
+		"with preview": {
+			opts: []fuzzyfinder.Option{
+				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+					return "Name: preview\nArtist: test"
+				}),
+			},
+		},
+		"with preview max lines": {
+			opts: []fuzzyfinder.Option{
+				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+					return previewLines
+				}),
+				fuzzyfinder.WithPreviewMaxLines(3),
+			},
+		},
+		"prompt top with preview": {
+			opts: []fuzzyfinder.Option{
+				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
+				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+					return "Name: preview\nArtist: test"
+				}),
+			},
+		},
+	}
+
+	for name, c := range cases {
+		c := c
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := fuzzyfinder.NewWithMockedTerminal()
+			events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
+			term.SetEventsV2(events...)
+
+			assertWithGolden(t, func(t *testing.T) string {
+				opts := append([]fuzzyfinder.Option{fuzzyfinder.WithBorderedLayout()}, c.opts...)
+				_, err := f.Find(
+					tracks,
+					func(i int) string {
+						return tracks[i].Name
+					},
+					opts...,
+				)
+				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
+				}
+				return term.GetResult()
+			})
+		})
+	}
+}
+
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 

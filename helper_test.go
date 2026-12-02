@@ -66,24 +66,71 @@ func TestPreviewSplitX(t *testing.T) {
 	}
 }
 
+func TestPreviewFrameY(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		height   int
+		maxLines int
+		pos      promptPosition
+		wantY0   int
+		wantY1   int
+	}{
+		{name: "n 0 full height bottom", height: 10, maxLines: 0, pos: PromptPositionBottom, wantY0: 0, wantY1: 9},
+		{name: "n negative full height top", height: 10, maxLines: -1, pos: PromptPositionTop, wantY0: 0, wantY1: 9},
+		{name: "bottom n 3", height: 10, maxLines: 3, pos: PromptPositionBottom, wantY0: 5, wantY1: 9},
+		{name: "top n 3", height: 10, maxLines: 3, pos: PromptPositionTop, wantY0: 0, wantY1: 4},
+		{name: "bottom clamp n+2 > H", height: 10, maxLines: 20, pos: PromptPositionBottom, wantY0: 0, wantY1: 9},
+		{name: "top clamp n+2 > H", height: 10, maxLines: 20, pos: PromptPositionTop, wantY0: 0, wantY1: 9},
+		{name: "bottom n equals H-2", height: 10, maxLines: 8, pos: PromptPositionBottom, wantY0: 0, wantY1: 9},
+		{name: "bottom n 1", height: 10, maxLines: 1, pos: PromptPositionBottom, wantY0: 7, wantY1: 9},
+		{name: "top n 1", height: 10, maxLines: 1, pos: PromptPositionTop, wantY0: 0, wantY1: 2},
+		{name: "small H 2 n 5 degenerate full", height: 2, maxLines: 5, pos: PromptPositionBottom, wantY0: 0, wantY1: 1},
+		{name: "small H 2 n 1", height: 2, maxLines: 1, pos: PromptPositionTop, wantY0: 0, wantY1: 1},
+		{name: "H 1 n 3 full span", height: 1, maxLines: 3, pos: PromptPositionBottom, wantY0: 0, wantY1: 0},
+		{name: "H 0 n 1 full span", height: 0, maxLines: 1, pos: PromptPositionTop, wantY0: 0, wantY1: -1},
+		{name: "zero-value position is bottom", height: 10, maxLines: 3, pos: 0, wantY0: 5, wantY1: 9},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			gotY0, gotY1 := previewFrameY(c.height, c.maxLines, c.pos)
+			if gotY0 != c.wantY0 || gotY1 != c.wantY1 {
+				t.Fatalf("previewFrameY(%d, %d, %v) = %d %d, want %d %d",
+					c.height, c.maxLines, c.pos, gotY0, gotY1, c.wantY0, c.wantY1)
+			}
+		})
+	}
+}
+
 func TestNewScreenLayout(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name       string
-		height     int
-		hasHeader  bool
-		pos        promptPosition
-		promptY    int
-		headerY    int
-		countY     int
-		itemBaseY  int
-		itemDir    int
-		maxCursorY int
-		pageScroll int
-		promptTop  bool
-		item0Y     int
-		item1Y     int
+		name         string
+		height       int
+		hasHeader    bool
+		pos          promptPosition
+		bordered     bool
+		promptY      int
+		headerY      int
+		countY       int
+		itemBaseY    int
+		itemDir      int
+		maxCursorY   int
+		pageScroll   int
+		promptTop    bool
+		item0Y       int
+		item1Y       int
+		promptBoxOK  bool
+		promptBoxY0  int
+		promptBoxY1  int
+		listBoxOK    bool
+		listBoxY0    int
+		listBoxY1    int
 	}{
 		{
 			name:   "bottom no header h10",
@@ -134,12 +181,65 @@ func TestNewScreenLayout(t *testing.T) {
 			maxCursorY: 7, pageScroll: 7, promptTop: false,
 			item0Y: 7, item1Y: 6,
 		},
+		{
+			name:   "bordered bottom no header h10",
+			height: 10, hasHeader: false, pos: PromptPositionBottom, bordered: true,
+			promptY: 8, headerY: -1, countY: -1, itemBaseY: 5, itemDir: -1,
+			maxCursorY: 4, pageScroll: 4, promptTop: false,
+			item0Y: 5, item1Y: 4,
+			promptBoxOK: true, promptBoxY0: 7, promptBoxY1: 9,
+			listBoxOK: true, listBoxY0: 0, listBoxY1: 6,
+		},
+		{
+			name:   "bordered bottom header h10",
+			height: 10, hasHeader: true, pos: PromptPositionBottom, bordered: true,
+			promptY: 8, headerY: 6, countY: -1, itemBaseY: 4, itemDir: -1,
+			maxCursorY: 3, pageScroll: 3, promptTop: false,
+			item0Y: 4, item1Y: 3,
+			promptBoxOK: true, promptBoxY0: 7, promptBoxY1: 9,
+			listBoxOK: true, listBoxY0: 0, listBoxY1: 5,
+		},
+		{
+			name:   "bordered top no header h10",
+			height: 10, hasHeader: false, pos: PromptPositionTop, bordered: true,
+			promptY: 1, headerY: -1, countY: -1, itemBaseY: 4, itemDir: 1,
+			maxCursorY: 4, pageScroll: 4, promptTop: true,
+			item0Y: 4, item1Y: 5,
+			promptBoxOK: true, promptBoxY0: 0, promptBoxY1: 2,
+			listBoxOK: true, listBoxY0: 3, listBoxY1: 9,
+		},
+		{
+			name:   "bordered top header h10",
+			height: 10, hasHeader: true, pos: PromptPositionTop, bordered: true,
+			promptY: 1, headerY: 3, countY: -1, itemBaseY: 5, itemDir: 1,
+			maxCursorY: 3, pageScroll: 3, promptTop: true,
+			item0Y: 5, item1Y: 6,
+			promptBoxOK: true, promptBoxY0: 0, promptBoxY1: 2,
+			listBoxOK: true, listBoxY0: 4, listBoxY1: 9,
+		},
+		{
+			name:   "bordered bottom clamp h5",
+			height: 5, hasHeader: false, pos: PromptPositionBottom, bordered: true,
+			promptY: 3, headerY: -1, countY: -1, itemBaseY: 0, itemDir: -1,
+			maxCursorY: -1, pageScroll: 0, promptTop: false,
+			item0Y: 0, item1Y: -1,
+			promptBoxOK: true, promptBoxY0: 2, promptBoxY1: 4,
+			listBoxOK: false,
+		},
+		{
+			name:   "bordered bottom tiny h2",
+			height: 2, hasHeader: false, pos: PromptPositionBottom, bordered: true,
+			promptY: 1, headerY: -1, countY: 0, itemBaseY: -1, itemDir: -1,
+			maxCursorY: -1, pageScroll: 0, promptTop: false,
+			item0Y: -1, item1Y: -2,
+			promptBoxOK: false, listBoxOK: false,
+		},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			got := newScreenLayout(c.height, c.hasHeader, c.pos)
+			got := newScreenLayout(c.height, c.hasHeader, c.pos, c.bordered)
 			if got.promptY != c.promptY || got.headerY != c.headerY || got.countY != c.countY {
 				t.Fatalf("chrome rows prompt=%d header=%d count=%d, want %d %d %d",
 					got.promptY, got.headerY, got.countY, c.promptY, c.headerY, c.countY)
@@ -154,8 +254,21 @@ func TestNewScreenLayout(t *testing.T) {
 			if got.promptTop != c.promptTop {
 				t.Fatalf("promptTop=%v, want %v", got.promptTop, c.promptTop)
 			}
+			if got.bordered != c.bordered {
+				t.Fatalf("bordered=%v, want %v", got.bordered, c.bordered)
+			}
 			if got.itemY(0) != c.item0Y || got.itemY(1) != c.item1Y {
 				t.Fatalf("itemY 0=%d 1=%d, want %d %d", got.itemY(0), got.itemY(1), c.item0Y, c.item1Y)
+			}
+			py0, py1, pok := got.promptBoxY(c.height)
+			if pok != c.promptBoxOK || (pok && (py0 != c.promptBoxY0 || py1 != c.promptBoxY1)) {
+				t.Fatalf("promptBoxY ok=%v %d-%d, want ok=%v %d-%d",
+					pok, py0, py1, c.promptBoxOK, c.promptBoxY0, c.promptBoxY1)
+			}
+			ly0, ly1, lok := got.listBoxY(c.height)
+			if lok != c.listBoxOK || (lok && (ly0 != c.listBoxY0 || ly1 != c.listBoxY1)) {
+				t.Fatalf("listBoxY ok=%v %d-%d, want ok=%v %d-%d",
+					lok, ly0, ly1, c.listBoxOK, c.listBoxY0, c.listBoxY1)
 			}
 		})
 	}
@@ -227,6 +340,77 @@ func TestInputFitsRune(t *testing.T) {
 			got := inputFitsRune([]rune(c.input), c.r, c.maxWidth)
 			if got != c.want {
 				t.Fatalf("inputFitsRune(%q, %q, %d) = %v, want %v", c.input, string(c.r), c.maxWidth, got, c.want)
+			}
+		})
+	}
+}
+
+func TestCountBoxX(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		width   int
+		wantOK  bool
+		wantX0  int
+		wantX1  int
+		wantPX0 int
+		wantPX1 int
+	}{
+		{name: "wide", width: 60, wantOK: true, wantX0: 0, wantX1: 14, wantPX0: 16, wantPX1: 59},
+		{name: "exact min", width: countBoxCols + countBoxGap + 3, wantOK: true, wantX0: 0, wantX1: countBoxCols - 1, wantPX0: countBoxCols + countBoxGap, wantPX1: countBoxCols + countBoxGap + 2},
+		{name: "too narrow", width: countBoxCols + countBoxGap + 2, wantOK: false, wantPX0: 0, wantPX1: countBoxCols + countBoxGap + 1},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			x0, x1, ok := countBoxX(c.width)
+			if ok != c.wantOK {
+				t.Fatalf("countBoxX ok=%v, want %v", ok, c.wantOK)
+			}
+			if ok && (x0 != c.wantX0 || x1 != c.wantX1) {
+				t.Fatalf("countBoxX = %d-%d, want %d-%d", x0, x1, c.wantX0, c.wantX1)
+			}
+			px0, px1 := promptBoxX(c.width)
+			if px0 != c.wantPX0 || px1 != c.wantPX1 {
+				t.Fatalf("promptBoxX = %d-%d, want %d-%d", px0, px1, c.wantPX0, c.wantPX1)
+			}
+		})
+	}
+}
+
+func TestPromptInputMaxWidth(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		width    int
+		height   int
+		bordered bool
+		preview  bool
+		percent  int
+		want     int
+	}{
+		{name: "flat", width: 60, height: 10, want: 57},
+		{name: "bordered leaves room for count box", width: 60, height: 10, bordered: true, want: 39},
+		{name: "bordered preview same prompt band", width: 60, height: 10, bordered: true, preview: true, percent: 50, want: 39},
+		{name: "bordered tiny H keeps flat budget", width: 60, height: 2, bordered: true, want: 57},
+	}
+
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			o := &opt{borderedLayout: c.bordered, previewWidthPercent: c.percent}
+			if c.preview {
+				o.previewFunc = func(i, w, h int) string { return "" }
+			}
+			lay := newScreenLayout(c.height, false, PromptPositionBottom, c.bordered)
+			got := promptInputMaxWidth(c.width, c.height, o, lay)
+			if got != c.want {
+				t.Fatalf("promptInputMaxWidth = %d, want %d", got, c.want)
 			}
 		})
 	}

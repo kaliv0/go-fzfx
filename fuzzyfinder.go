@@ -148,7 +148,7 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 		last := len(f.state.matched) - 1
 		f.state.y = last
 		_, height := f.term.Size()
-		lay := newScreenLayout(height, len(opt.header) > 0, opt.promptPosition)
+		lay := newScreenLayout(height, len(opt.header) > 0, opt.promptPosition, opt.borderedLayout)
 		if lay.maxCursorY < 0 {
 			f.state.cursorY = 0
 		} else {
@@ -176,6 +176,21 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	}
 
 	return nil
+}
+
+// promptInputMaxWidth is the max StringWidth for the query line.
+// Flat mode keeps the full-terminal budget. Bordered mode uses the prompt
+// frame width when drawn, and stays flat when the prompt frame is skipped.
+func promptInputMaxWidth(width, height int, o *opt, lay screenLayout) int {
+	maxLineWidth := width - 2 - 1
+	if o == nil || !o.borderedLayout {
+		return maxLineWidth
+	}
+	if _, _, ok := lay.promptBoxY(height); !ok {
+		return maxLineWidth
+	}
+	px0, px1 := promptBoxX(width)
+	return px1 - px0 + 1 - 2 - 1 - 2
 }
 
 // truncateRunesToWidth keeps the longest prefix with per-rune width at most maxWidth.
@@ -233,7 +248,7 @@ func (f *finder) readKey(ctx context.Context) error {
 
 	_, screenHeight := f.term.Size()
 	matchedLinesCount := len(f.state.matched)
-	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition)
+	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 	pageScrollBy := lay.pageScrollBy
 
 	switch e := e.(type) {
@@ -325,7 +340,7 @@ func (f *finder) readKey(ctx context.Context) error {
 		default:
 			if e.Rune() != 0 {
 				width, _ := f.term.Size()
-				maxLineWidth := width - 2 - 1
+				maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
 				if !inputFitsRune(f.state.input, e.Rune(), maxLineWidth) {
 					// Discard inputted rune.
 					return nil
@@ -341,12 +356,12 @@ func (f *finder) readKey(ctx context.Context) error {
 		f.term.Clear()
 
 		width, height := f.term.Size()
-		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition)
+		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 		if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
 			f.state.cursorY = lay.maxCursorY
 		}
 
-		maxLineWidth := width - 2 - 1
+		maxLineWidth := promptInputMaxWidth(width, height, f.opt, lay)
 		if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
 			f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
 			f.state.x = len(f.state.input)

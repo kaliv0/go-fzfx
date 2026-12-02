@@ -21,7 +21,39 @@ func (f *finder) _draw() {
 	}
 
 	hasHeader := len(f.opt.header) > 0
-	lay := newScreenLayout(height, hasHeader, f.opt.promptPosition)
+	bordered := f.opt.borderedLayout
+	lay := newScreenLayout(height, hasHeader, f.opt.promptPosition, bordered)
+
+	listX0, listX1 := 0, maxWidth-1
+	itemContentLeft := 0
+	promptContentLeft := 0
+	itemLimit := maxWidth
+	countLabel := fmt.Sprintf("%d/%d", len(f.state.matched), len(f.state.items))
+	if bordered {
+		var drewBox bool
+		if y0, y1, ok := lay.listBoxY(height); ok {
+			drawBoxEdges(f.term, listX0, y0, listX1, y1)
+			drewBox = true
+		}
+		if y0, y1, ok := lay.promptBoxY(height); ok {
+			px0, px1 := promptBoxX(width)
+			drawBoxEdges(f.term, px0, y0, px1, y1)
+			promptContentLeft = px0 + 1
+			if cx0, cx1, cok := countBoxX(width); cok {
+				drawBoxEdges(f.term, cx0, y0, cx1, y1)
+				drawCountLabel(f.term, countLabel, cx0, cx1, lay.promptY)
+			}
+			drewBox = true
+		}
+		// Inset only when a frame is actually painted - degenerate H stays flat.
+		if drewBox {
+			itemContentLeft = listX0 + 1
+			itemLimit = listX1
+			if promptContentLeft == 0 {
+				promptContentLeft = itemContentLeft
+			}
+		}
+	}
 
 	// prompt line
 	var promptLinePad int
@@ -31,7 +63,7 @@ func (f *finder) _draw() {
 			Foreground(tcell.ColorBlue).
 			Background(tcell.ColorDefault)
 
-		f.term.SetContent(promptLinePad, lay.promptY, r, nil, style)
+		f.term.SetContent(promptContentLeft+promptLinePad, lay.promptY, r, nil, style)
 		promptLinePad++
 	}
 	var r rune
@@ -43,13 +75,13 @@ func (f *finder) _draw() {
 			Bold(true)
 
 		// Add a space between the prompt marker and runes.
-		f.term.SetContent(promptLinePad+w, lay.promptY, r, nil, style)
+		f.term.SetContent(promptContentLeft+promptLinePad+w, lay.promptY, r, nil, style)
 		w += runewidth.RuneWidth(r)
 	}
-	f.term.ShowCursor(promptLinePad+f.state.cursorX, lay.promptY)
+	f.term.ShowCursor(promptContentLeft+promptLinePad+f.state.cursorX, lay.promptY)
 
 	// Header line
-	if hasHeader {
+	if hasHeader && lay.headerY >= 0 && lay.headerY < height {
 		w = 0
 		for _, r := range runewidth.Truncate(f.opt.header, maxWidth-2, "..") {
 			style := tcell.StyleDefault.
@@ -60,13 +92,15 @@ func (f *finder) _draw() {
 		}
 	}
 
-	// Number line
-	for i, r := range fmt.Sprintf("%d/%d", len(f.state.matched), len(f.state.items)) {
-		style := tcell.StyleDefault.
-			Foreground(tcell.ColorYellow).
-			Background(tcell.ColorDefault)
+	// Flat-mode match count. Bordered mode paints it in the prompt-band count box.
+	if !bordered && lay.countY >= 0 && lay.countY < height {
+		for i, r := range countLabel {
+			style := tcell.StyleDefault.
+				Foreground(tcell.ColorYellow).
+				Background(tcell.ColorDefault)
 
-		f.term.SetContent(2+i, lay.countY, r, nil, style)
+			f.term.SetContent(2+i, lay.countY, r, nil, style)
+		}
 	}
 
 	// Item lines
@@ -81,13 +115,16 @@ func (f *finder) _draw() {
 			break
 		}
 		row := lay.itemY(i)
+		if row < 0 || row >= height {
+			continue
+		}
 		if i == f.state.cursorY {
 			style := tcell.StyleDefault.
 				Foreground(tcell.ColorRed).
 				Background(tcell.ColorBlack)
 
-			f.term.SetContent(0, row, '>', nil, style)
-			f.term.SetContent(1, row, ' ', nil, style)
+			f.term.SetContent(itemContentLeft, row, '>', nil, style)
+			f.term.SetContent(itemContentLeft+1, row, ' ', nil, style)
 		}
 
 		if f.opt.multi {
@@ -96,12 +133,12 @@ func (f *finder) _draw() {
 					Foreground(tcell.ColorRed).
 					Background(tcell.ColorBlack)
 
-				f.term.SetContent(1, row, '>', nil, style)
+				f.term.SetContent(itemContentLeft+1, row, '>', nil, style)
 			}
 		}
 
 		var posIdx int
-		w := 2
+		w := itemContentLeft + 2
 		for j, r := range []rune(f.state.items[m.Idx]) {
 			style := tcell.StyleDefault.
 				Foreground(tcell.ColorDefault).
@@ -136,7 +173,7 @@ func (f *finder) _draw() {
 
 			rw := runewidth.RuneWidth(r)
 			// Shorten item cells.
-			if w+rw+2 > maxWidth {
+			if w+rw+2 > itemLimit {
 				f.term.SetContent(w, row, '.', nil, style)
 				f.term.SetContent(w+1, row, '.', nil, style)
 				break
@@ -159,6 +196,66 @@ func previewSplitX(width, percent int) int {
 	return max(minSplit, min(width-minPreview, raw))
 }
 
+func previewFrameY(termHeight, maxLines int, pos promptPosition) (y0, y1 int) {
+	if maxLines <= 0 || termHeight < 2 {
+		return 0, termHeight - 1
+	}
+	c := min(maxLines, max(0, termHeight-2))
+	f := c + 2
+	if pos == PromptPositionTop {
+		return 0, f - 1
+	}
+	return termHeight - f, termHeight - 1
+}
+
+// drawCountLabel centers n/m inside the count frame content row.
+func drawCountLabel(term terminal, label string, x0, x1, y int) {
+	inner := x1 - x0 - 1
+	if inner < 1 {
+		return
+	}
+	runes := []rune(label)
+	if len(runes) > inner {
+		runes = runes[:inner]
+	}
+	start := x0 + 1 + (inner-len(runes))/2
+	style := tcell.StyleDefault.
+		Foreground(tcell.ColorYellow).
+		Background(tcell.ColorDefault)
+	for i, r := range runes {
+		term.SetContent(start+i, y, r, nil, style)
+	}
+}
+
+// drawBoxEdges paints corner and edge glyphs for an inclusive rectangle.
+func drawBoxEdges(term terminal, x0, y0, x1, y1 int) {
+	if x1-x0 < 1 || y1-y0 < 1 {
+		return
+	}
+	style := tcell.StyleDefault.
+		Foreground(tcell.ColorDefault).
+		Background(tcell.ColorDefault).
+		Dim(true)
+
+	for x := x0; x <= x1; x++ {
+		var top, bot rune
+		switch x {
+		case x0:
+			top, bot = '╭', '╰'
+		case x1:
+			top, bot = '╮', '╯'
+		default:
+			top, bot = '─', '─'
+		}
+		term.SetContent(x, y0, top, nil, style)
+		term.SetContent(x, y1, bot, nil, style)
+	}
+	for y := y0 + 1; y < y1; y++ {
+		term.SetContent(x0, y, '│', nil, style)
+		term.SetContent(x1, y, '│', nil, style)
+	}
+}
+
 func (f *finder) _drawPreview() {
 	if f.opt.previewFunc == nil {
 		return
@@ -166,6 +263,15 @@ func (f *finder) _drawPreview() {
 
 	width, height := f.term.Size()
 	splitX := previewSplitX(width, f.opt.previewWidthPercent)
+	y0, y1 := previewFrameY(height, f.opt.previewMaxLines, f.opt.promptPosition)
+	// Bordered mode aligns the preview frame with the list box so the match
+	// count row between list and prompt does not leave the panes staggered.
+	if f.opt.borderedLayout {
+		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, true)
+		if ly0, ly1, ok := lay.listBoxY(height); ok {
+			y0, y1 = ly0, ly1
+		}
+	}
 	var idx int
 	if len(f.state.matched) == 0 {
 		idx = -1
@@ -184,64 +290,22 @@ func (f *finder) _drawPreview() {
 
 	iter := ansisgr.NewIterator(preview)
 
-	// top line
-	for i := splitX; i < width; i++ {
-		var r rune
-		switch {
-		case i == splitX:
-			r = '┌'
-		case i == width-1:
-			r = '┐'
-		default:
-			r = '─'
-		}
+	drawBoxEdges(f.term, splitX, y0, width-1, y1)
 
-		style := tcell.StyleDefault.
-			Foreground(tcell.ColorBlack).
-			Background(tcell.ColorDefault)
-
-		f.term.SetContent(i, 0, r, nil, style)
-	}
-	// bottom line
-	for i := splitX; i < width; i++ {
-		var r rune
-		switch {
-		case i == splitX:
-			r = '└'
-		case i == width-1:
-			r = '┘'
-		default:
-			r = '─'
-		}
-
-		style := tcell.StyleDefault.
-			Foreground(tcell.ColorBlack).
-			Background(tcell.ColorDefault)
-
-		f.term.SetContent(i, height-1, r, nil, style)
-	}
-	// Start with h 1 to exclude each corner rune.
+	// Start with h y0+1 to exclude each corner rune.
 	const vline = '│'
 	var wvline = runewidth.RuneWidth(vline)
-	for h := 1; h < height-1; h++ {
+	for h := y0 + 1; h < y1; h++ {
 		// donePreviewLine indicates the preview string of the current line identified by h is already drawn.
 		var donePreviewLine bool
 		w := splitX
 		for i := splitX; i < width; i++ {
 			switch {
-			// Left vertical line.
+			// Left vertical line already painted by drawBoxEdges.
 			case i == splitX:
-				style := tcell.StyleDefault.
-					Foreground(tcell.ColorBlack).
-					Background(tcell.ColorDefault)
-				f.term.SetContent(i, h, vline, nil, style)
 				w += wvline
-			// Right vertical line.
+			// Right vertical line already painted by drawBoxEdges.
 			case i == width-1:
-				style := tcell.StyleDefault.
-					Foreground(tcell.ColorBlack).
-					Background(tcell.ColorDefault)
-				f.term.SetContent(i, h, vline, nil, style)
 				w += wvline
 			// Spaces between left and right vertical lines.
 			case w == splitX+wvline, w == width-1-wvline:

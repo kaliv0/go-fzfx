@@ -10,6 +10,8 @@ type opt struct {
 	matchStrategy       matchStrategy
 	previewFunc         func(i, width, height int) string
 	previewWidthPercent int
+	previewMaxLines     int
+	borderedLayout      bool
 	multi               bool
 	hotReload           bool
 	hotReloadLock       sync.Locker
@@ -91,6 +93,23 @@ func WithPreviewWindow(f func(i, width, height int) string) Option {
 func WithPreviewWidthPercent(p int) Option {
 	return func(o *opt) {
 		o.previewWidthPercent = min(99, max(1, p))
+	}
+}
+
+// WithPreviewMaxLines sets the preview frame content row capacity.
+// Non-positive n keeps the full-height frame. Positive n is content rows inside the borders.
+// Preview callback width and height stay the full terminal size.
+func WithPreviewMaxLines(n int) Option {
+	return func(o *opt) {
+		o.previewMaxLines = n
+	}
+}
+
+// WithBorderedLayout enables bare frames around the item list and the prompt line.
+// Header and count stay outside the frames. Default stays the flat layout.
+func WithBorderedLayout() Option {
+	return func(o *opt) {
+		o.borderedLayout = true
 	}
 }
 
