@@ -78,6 +78,10 @@ func (m *TerminalMock) GetResult() string {
 				s += v
 			}
 
+			if len(cell.Runes) == 0 {
+				s += " "
+				continue
+			}
 			s += string(cell.Runes)
 			rw := runewidth.RuneWidth(cell.Runes[0])
 			if rw != 0 {
@@ -166,22 +170,23 @@ func parseAttrV2(fg, bg tcell.Color, attr tcell.AttrMask) string {
 	case fg == 0: // Ignore.
 	case fg == tcell.ColorDefault:
 		params = append(params, "39")
-	case fg > tcell.Color255:
+	case fg&tcell.ColorIsRGB != 0 || fg > tcell.Color255:
 		r, g, b := fg.RGB()
 		params = append(params, "38", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
-		params = append(params, "38", "5", fmt.Sprint(fg-tcell.ColorValid))
+		// Cast to int - Color.String in tcell v2.13+ is not a palette index.
+		params = append(params, "38", "5", fmt.Sprint(int(fg-tcell.ColorValid)))
 	}
 
 	switch {
 	case bg == 0: // Ignore.
 	case bg == tcell.ColorDefault:
 		params = append(params, "49")
-	case bg > tcell.Color255:
+	case bg&tcell.ColorIsRGB != 0 || bg > tcell.Color255:
 		r, g, b := bg.RGB()
 		params = append(params, "48", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
-		params = append(params, "48", "5", fmt.Sprint(bg-tcell.ColorValid))
+		params = append(params, "48", "5", fmt.Sprint(int(bg-tcell.ColorValid)))
 	}
 
 	return fmt.Sprintf("\x1b[%sm", strings.Join(params, ";"))
