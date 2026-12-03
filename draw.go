@@ -295,9 +295,14 @@ func (f *finder) _drawPreview() {
 	// Start with h y0+1 to exclude each corner rune.
 	const vline = '│'
 	var wvline = runewidth.RuneWidth(vline)
+	leftTextCol := splitX + wvline + 1
+	var heldR rune
+	var heldStyle ansisgr.Style
+	var hasHeld bool
+	var stopPreview bool
 	for h := y0 + 1; h < y1; h++ {
 		// donePreviewLine indicates the preview string of the current line identified by h is already drawn.
-		var donePreviewLine bool
+		donePreviewLine := stopPreview
 		w := splitX
 		for i := splitX; i < width; i++ {
 			switch {
@@ -320,7 +325,15 @@ func (f *finder) _drawPreview() {
 					continue
 				}
 
-				r, rstyle, ok := iter.Next()
+				var r rune
+				var rstyle ansisgr.Style
+				var ok bool
+				if hasHeld {
+					r, rstyle, ok = heldR, heldStyle, true
+					hasHeld = false
+				} else {
+					r, rstyle, ok = iter.Next()
+				}
 				if !ok || r == '\n' {
 					// Consumed all preview characters.
 					donePreviewLine = true
@@ -329,6 +342,21 @@ func (f *finder) _drawPreview() {
 
 				rw := runewidth.RuneWidth(r)
 				if w+rw > width-1-2 {
+					if f.opt.previewLineWrap {
+						if w == leftTextCol {
+							// Wide rune cannot fit on a fresh content row.
+							continue
+						}
+						if h+1 >= y1 {
+							donePreviewLine = true
+							stopPreview = true
+							continue
+						}
+						heldR, heldStyle, hasHeld = r, rstyle, true
+						donePreviewLine = true
+						continue
+					}
+
 					donePreviewLine = true
 
 					// Discard the rest of the current line.

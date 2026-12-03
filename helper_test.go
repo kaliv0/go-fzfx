@@ -110,27 +110,27 @@ func TestNewScreenLayout(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name         string
-		height       int
-		hasHeader    bool
-		pos          promptPosition
-		bordered     bool
-		promptY      int
-		headerY      int
-		countY       int
-		itemBaseY    int
-		itemDir      int
-		maxCursorY   int
-		pageScroll   int
-		promptTop    bool
-		item0Y       int
-		item1Y       int
-		promptBoxOK  bool
-		promptBoxY0  int
-		promptBoxY1  int
-		listBoxOK    bool
-		listBoxY0    int
-		listBoxY1    int
+		name        string
+		height      int
+		hasHeader   bool
+		pos         promptPosition
+		bordered    bool
+		promptY     int
+		headerY     int
+		countY      int
+		itemBaseY   int
+		itemDir     int
+		maxCursorY  int
+		pageScroll  int
+		promptTop   bool
+		item0Y      int
+		item1Y      int
+		promptBoxOK bool
+		promptBoxY0 int
+		promptBoxY1 int
+		listBoxOK   bool
+		listBoxY0   int
+		listBoxY1   int
 	}{
 		{
 			name:   "bottom no header h10",

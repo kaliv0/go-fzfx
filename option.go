@@ -11,6 +11,7 @@ type opt struct {
 	previewFunc         func(i, width, height int) string
 	previewWidthPercent int
 	previewMaxLines     int
+	previewLineWrap     bool
 	borderedLayout      bool
 	multi               bool
 	hotReload           bool
@@ -102,6 +103,14 @@ func WithPreviewWidthPercent(p int) Option {
 func WithPreviewMaxLines(n int) Option {
 	return func(o *opt) {
 		o.previewMaxLines = n
+	}
+}
+
+// WithPreviewLineWrap wraps long preview lines onto the next content row inside the pane.
+// Default stays truncate with ellipsis.
+func WithPreviewLineWrap() Option {
+	return func(o *opt) {
+		o.previewLineWrap = true
 	}
 }
 

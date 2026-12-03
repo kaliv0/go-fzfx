@@ -630,6 +630,57 @@ func TestFind_WithPreviewMaxLines(t *testing.T) {
 	}
 }
 
+func TestFind_WithPreviewLineWrap(t *testing.T) {
+	t.Parallel()
+
+	longLine := strings.Repeat("abcdefghi ", 20)
+
+	cases := map[string]struct {
+		preview string
+		opts    []fuzzyfinder.Option
+	}{
+		"long line": {
+			preview: longLine,
+		},
+		"max lines clip": {
+			preview: longLine,
+			opts:    []fuzzyfinder.Option{fuzzyfinder.WithPreviewMaxLines(2)},
+		},
+	}
+
+	for name, c := range cases {
+		c := c
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := fuzzyfinder.NewWithMockedTerminal()
+			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
+			term.SetEventsV2(events...)
+
+			assertWithGolden(t, func(t *testing.T) string {
+				opts := append([]fuzzyfinder.Option{
+					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+						return c.preview
+					}),
+					fuzzyfinder.WithPreviewLineWrap(),
+				}, c.opts...)
+				_, err := f.Find(
+					tracks,
+					func(i int) string {
+						return tracks[i].Name
+					},
+					opts...,
+				)
+				if err != nil {
+					t.Fatalf("Find must not return an error, but got '%s'", err)
+				}
+				return term.GetResult()
+			})
+		})
+	}
+}
+
 func TestFind_WithBorderedLayout(t *testing.T) {
 	t.Parallel()
 

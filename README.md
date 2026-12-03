@@ -19,6 +19,7 @@ This fork adds:
 - Always-on tiered ranking: exact > prefix > contiguous > fuzzy
 - `WithMatchStrategy` / `MatchExact` — contiguous substring matching that skips Smith-Waterman
 - `WithPreviewMaxLines` — shrink preview frame to N content rows, prompt-aligned (`<= 0` keeps full height)
+- `WithPreviewLineWrap` — soft-wrap long preview lines inside the pane (default stays truncate with `..`)
 - `WithBorderedLayout` — opt-in bare frames around the item list and prompt line
 - Incremental filter for append-only item growth and query-suffix append (internal; full rescan otherwise)
 
