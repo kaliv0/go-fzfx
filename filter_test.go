@@ -1,4 +1,4 @@
-package fuzzyfinder
+package fzfx
 
 import (
 	"strings"
@@ -380,7 +380,7 @@ func TestMatchStrategyIotaSync(t *testing.T) {
 	t.Parallel()
 
 	if MatchFuzzy != matchStrategy(matching.MatchFuzzy) || MatchExact != matchStrategy(matching.MatchExact) {
-		t.Fatalf("fuzzyfinder MatchStrategy iota diverged from matching - fuzzy=%d/%d exact=%d/%d",
+		t.Fatalf("fzfx MatchStrategy iota diverged from matching - fuzzy=%d/%d exact=%d/%d",
 			MatchFuzzy, matching.MatchFuzzy, MatchExact, matching.MatchExact)
 	}
 }

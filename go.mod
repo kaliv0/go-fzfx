@@ -17,6 +17,6 @@ require (
 	golang.org/x/text v0.31.0 // indirect
 )
 
-go 1.24.0
+go 1.27
 
-toolchain go1.24.1
+toolchain go1.27.4

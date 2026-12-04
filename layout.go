@@ -1,4 +1,4 @@
-package fuzzyfinder
+package fzfx
 
 // screenLayout holds chrome and item-band row coordinates for one frame.
 // matched index 0 is always nearest the prompt.

@@ -1,4 +1,4 @@
-package fuzzyfinder
+package fzfx
 
 import (
 	"strings"

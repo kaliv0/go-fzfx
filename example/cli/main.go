@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 	isatty "github.com/mattn/go-isatty"
 	"github.com/spf13/pflag"
 )
@@ -25,7 +25,7 @@ func main() {
 	}
 	slice := strings.Split(string(b), "\n")
 
-	idxs, err := fuzzyfinder.FindMulti(
+	idxs, err := fzfx.FindMulti(
 		slice,
 		func(i int) string {
 			return slice[i]

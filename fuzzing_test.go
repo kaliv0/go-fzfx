@@ -1,7 +1,7 @@
 //go:build fuzz
 // +build fuzz
 
-package fuzzyfinder_test
+package fzfx_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 )
 
 var (
@@ -130,7 +130,7 @@ func TestFuzz(t *testing.T) {
 			var mu sync.RWMutex
 			tracks := tracks
 
-			finder, term := fuzzyfinder.NewWithMockedTerminal()
+			finder, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			term.SetEventsV2(events...)
@@ -140,13 +140,13 @@ func TestFuzz(t *testing.T) {
 				promptStr = randString(r, 16)
 				header    = randString(r, 16)
 			)
-			opts := []fuzzyfinder.Option{
-				fuzzyfinder.WithPromptString(promptStr),
-				fuzzyfinder.WithHeader(header),
+			opts := []fzfx.Option{
+				fzfx.WithPromptString(promptStr),
+				fzfx.WithHeader(header),
 			}
 			if *hotReload {
 				iface = &tracks
-				opts = append(opts, fuzzyfinder.WithHotReloadLock(mu.RLocker()))
+				opts = append(opts, fzfx.WithHotReloadLock(mu.RLocker()))
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				go func() {
@@ -177,7 +177,7 @@ func TestFuzz(t *testing.T) {
 				},
 				append(
 					opts,
-					fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+					fzfx.WithPreviewWindow(func(i, width, height int) string {
 						if i == -1 {
 							return "not found"
 						}
@@ -187,7 +187,7 @@ func TestFuzz(t *testing.T) {
 					}),
 				)...,
 			)
-			if err != fuzzyfinder.ErrAbort {
+			if err != fzfx.ErrAbort {
 				t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 			}
 
