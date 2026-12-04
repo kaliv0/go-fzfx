@@ -1,11 +1,11 @@
-package fuzzyfinder_test
+package fzfx_test
 
 import (
 	"fmt"
 	"io/ioutil"
 
 	"github.com/gdamore/tcell/v2"
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 )
 
 func ExampleFind() {
@@ -17,7 +17,7 @@ func ExampleFind() {
 		{"id2", "bar"},
 		{"id3", "baz"},
 	}
-	idx, _ := fuzzyfinder.Find(slice, func(i int) string {
+	idx, _ := fzfx.Find(slice, func(i int) string {
 		return fmt.Sprintf("[%s] %s", slice[i].id, slice[i].name)
 	})
 	fmt.Println(slice[idx]) // The selected item.
@@ -32,12 +32,12 @@ func ExampleFind_previewWindow() {
 		{"id2", "bar"},
 		{"id3", "baz"},
 	}
-	idx, _ := fuzzyfinder.Find(
+	idx, _ := fzfx.Find(
 		slice,
 		func(i int) string {
 			return fmt.Sprintf("[%s] %s", slice[i].id, slice[i].name)
 		},
-		fuzzyfinder.WithPreviewWindow(func(i, width, _ int) string {
+		fzfx.WithPreviewWindow(func(i, width, _ int) string {
 			if i == -1 {
 				return "no results"
 			}
@@ -61,7 +61,7 @@ func ExampleFindMulti() {
 		{"id2", "bar"},
 		{"id3", "baz"},
 	}
-	idxs, _ := fuzzyfinder.FindMulti(slice, func(i int) string {
+	idxs, _ := fzfx.FindMulti(slice, func(i int) string {
 		return fmt.Sprintf("[%s] %s", slice[i].id, slice[i].name)
 	})
 	for _, idx := range idxs {
@@ -71,7 +71,7 @@ func ExampleFindMulti() {
 
 func ExampleTerminalMock() {
 	// Initialize a mocked terminal.
-	term := fuzzyfinder.UseMockedTerminalV2()
+	term := fzfx.UseMockedTerminalV2()
 	keys := "foo"
 	for _, r := range keys {
 		term.InjectKey(tcell.KeyRune, r, tcell.ModNone)
@@ -79,7 +79,7 @@ func ExampleTerminalMock() {
 	term.InjectKey(tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone)
 
 	slice := []string{"foo", "bar", "baz"}
-	_, _ = fuzzyfinder.Find(slice, func(i int) string { return slice[i] })
+	_, _ = fzfx.Find(slice, func(i int) string { return slice[i] })
 
 	// Write out the execution result to a temp file.
 	// We can test it by the golden files testing pattern.

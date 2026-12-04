@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 )
 
 type Track struct {
@@ -27,12 +27,12 @@ func main() {
 }
 
 func singleExample() {
-	idx, err := fuzzyfinder.Find(
+	idx, err := fzfx.Find(
 		tracks,
 		func(i int) string {
 			return tracks[i].Name
 		},
-		fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+		fzfx.WithPreviewWindow(func(i, w, h int) string {
 			if i == -1 {
 				return ""
 			}
@@ -41,7 +41,7 @@ func singleExample() {
 				tracks[i].Artist,
 				tracks[i].AlbumName)
 		}),
-		fuzzyfinder.WithPreselected(func(i int) bool {
+		fzfx.WithPreselected(func(i int) bool {
 			return i == 1
 		}),
 	)
@@ -52,12 +52,12 @@ func singleExample() {
 }
 
 func multiExample() {
-	idxs, err := fuzzyfinder.FindMulti(
+	idxs, err := fzfx.FindMulti(
 		tracks,
 		func(i int) string {
 			return tracks[i].Name
 		},
-		fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+		fzfx.WithPreviewWindow(func(i, w, h int) string {
 			if i == -1 {
 				return ""
 			}
@@ -66,7 +66,7 @@ func multiExample() {
 				tracks[i].Artist,
 				tracks[i].AlbumName)
 		}),
-		fuzzyfinder.WithPreselected(func(i int) bool {
+		fzfx.WithPreselected(func(i int) bool {
 			return tracks[i].Artist == "artist2"
 		}),
 	)

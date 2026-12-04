@@ -1,4 +1,4 @@
-package fuzzyfinder_test
+package fzfx_test
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/google/go-cmp/cmp"
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 )
 
 var (
@@ -100,12 +100,12 @@ func TestReal(t *testing.T) {
 		t.Skip("--real is disabled")
 		return
 	}
-	_, err := fuzzyfinder.Find(
+	_, err := fzfx.Find(
 		tracks,
 		func(i int) string {
 			return tracks[i].Name
 		},
-		fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+		fzfx.WithPreviewWindow(func(i, width, height int) string {
 			if i == -1 {
 				return "not found"
 			}
@@ -122,7 +122,7 @@ func TestFind(t *testing.T) {
 
 	cases := map[string]struct {
 		events []tcell.Event
-		opts   []fuzzyfinder.Option
+		opts   []fzfx.Option
 	}{
 		"initial":    {},
 		"input lo":   {events: runes("lo")},
@@ -239,41 +239,41 @@ func TestFind(t *testing.T) {
 				{tcell.KeyCtrlF, 'F', tcell.ModCtrl},
 			}...)...),
 		},
-		"cursor begins at top": {opts: []fuzzyfinder.Option{fuzzyfinder.WithCursorPosition(fuzzyfinder.CursorPositionTop)}},
-		"header line":          {opts: []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")}},
-		"header line which exceeds max charaters": {opts: []fuzzyfinder.Option{fuzzyfinder.WithHeader("Waht do you want to search for?")}},
-		"prompt top": {opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)}},
-		"prompt top header": {opts: []fuzzyfinder.Option{
-			fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
-			fuzzyfinder.WithHeader("Search?"),
+		"cursor begins at top": {opts: []fzfx.Option{fzfx.WithCursorPosition(fzfx.CursorPositionTop)}},
+		"header line":          {opts: []fzfx.Option{fzfx.WithHeader("Search?")}},
+		"header line which exceeds max charaters": {opts: []fzfx.Option{fzfx.WithHeader("Waht do you want to search for?")}},
+		"prompt top": {opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)}},
+		"prompt top header": {opts: []fzfx.Option{
+			fzfx.WithPromptPosition(fzfx.PromptPositionTop),
+			fzfx.WithHeader("Search?"),
 		}},
-		"prompt top cursor begins at top": {opts: []fuzzyfinder.Option{
-			fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
-			fuzzyfinder.WithCursorPosition(fuzzyfinder.CursorPositionTop),
+		"prompt top cursor begins at top": {opts: []fzfx.Option{
+			fzfx.WithPromptPosition(fzfx.PromptPositionTop),
+			fzfx.WithCursorPosition(fzfx.CursorPositionTop),
 		}},
 		"header arrow up-down": {
-			opts:   []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")},
+			opts:   []fzfx.Option{fzfx.WithHeader("Search?")},
 			events: keys(append(repeatKey(tcell.KeyUp, 7), repeatKey(tcell.KeyDown, 1)...)...),
 		},
 		"header pg-up-dn": {
-			opts:   []fuzzyfinder.Option{fuzzyfinder.WithHeader("Search?")},
+			opts:   []fzfx.Option{fzfx.WithHeader("Search?")},
 			events: keys(append(repeatKey(tcell.KeyPgUp, 2), repeatKey(tcell.KeyPgDn, 1)...)...),
 		},
 		"prompt top arrow up-down": {
-			opts:   []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			opts:   []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
 			events: keys(append(repeatKey(tcell.KeyDown, 2), repeatKey(tcell.KeyUp, 1)...)...),
 		},
 		"prompt top header arrow up-down": {
-			opts: []fuzzyfinder.Option{
-				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
-				fuzzyfinder.WithHeader("Search?"),
+			opts: []fzfx.Option{
+				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
+				fzfx.WithHeader("Search?"),
 			},
 			events: keys(append(repeatKey(tcell.KeyDown, 7), repeatKey(tcell.KeyUp, 1)...)...),
 		},
 		"prompt top header pg-up-dn": {
-			opts: []fuzzyfinder.Option{
-				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
-				fuzzyfinder.WithHeader("Search?"),
+			opts: []fzfx.Option{
+				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
+				fzfx.WithHeader("Search?"),
 			},
 			events: keys(append(repeatKey(tcell.KeyPgDn, 2), repeatKey(tcell.KeyPgUp, 1)...)...),
 		},
@@ -287,19 +287,19 @@ func TestFind(t *testing.T) {
 
 			events := c.events
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
 			opts := append(
 				c.opts,
-				fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+				fzfx.WithPreviewWindow(func(i, width, height int) string {
 					if i == -1 {
 						return "not found"
 					}
 					return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
 				}),
-				fuzzyfinder.WithMode(fuzzyfinder.ModeCaseSensitive),
+				fzfx.WithMode(fzfx.ModeCaseSensitive),
 			)
 
 			assertWithGolden(t, func(t *testing.T) string {
@@ -310,7 +310,7 @@ func TestFind(t *testing.T) {
 					},
 					opts...,
 				)
-				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+				if !errors.Is(err, fzfx.ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 
@@ -324,7 +324,7 @@ func TestFind(t *testing.T) {
 func TestFind_hotReload(t *testing.T) {
 	t.Parallel()
 
-	f, term := fuzzyfinder.NewWithMockedTerminal()
+	f, term := fzfx.NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
 	term.SetEventsV2(events...)
 
@@ -335,7 +335,7 @@ func TestFind_hotReload(t *testing.T) {
 			func(i int) string {
 				return tracks[i].Name
 			},
-			fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+			fzfx.WithPreviewWindow(func(i, width, height int) string {
 				mu.RLock()
 				defer mu.RUnlock()
 				if i == -1 {
@@ -343,10 +343,10 @@ func TestFind_hotReload(t *testing.T) {
 				}
 				return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
 			}),
-			fuzzyfinder.WithMode(fuzzyfinder.ModeCaseSensitive),
-			fuzzyfinder.WithHotReloadLock(mu.RLocker()),
+			fzfx.WithMode(fzfx.ModeCaseSensitive),
+			fzfx.WithHotReloadLock(mu.RLocker()),
 		)
-		if !errors.Is(err, fuzzyfinder.ErrAbort) {
+		if !errors.Is(err, fzfx.ErrAbort) {
 			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 		}
 
@@ -358,7 +358,7 @@ func TestFind_hotReload(t *testing.T) {
 func TestFind_hotReloadLock(t *testing.T) {
 	t.Parallel()
 
-	f, term := fuzzyfinder.NewWithMockedTerminal()
+	f, term := fzfx.NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
 	term.SetEventsV2(events...)
 
@@ -369,7 +369,7 @@ func TestFind_hotReloadLock(t *testing.T) {
 			func(i int) string {
 				return tracks[i].Name
 			},
-			fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+			fzfx.WithPreviewWindow(func(i, width, height int) string {
 				mu.RLock()
 				defer mu.RUnlock()
 				if i == -1 {
@@ -377,10 +377,10 @@ func TestFind_hotReloadLock(t *testing.T) {
 				}
 				return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
 			}),
-			fuzzyfinder.WithMode(fuzzyfinder.ModeCaseSensitive),
-			fuzzyfinder.WithHotReloadLock(mu.RLocker()),
+			fzfx.WithMode(fzfx.ModeCaseSensitive),
+			fzfx.WithHotReloadLock(mu.RLocker()),
 		)
-		if !errors.Is(err, fuzzyfinder.ErrAbort) {
+		if !errors.Is(err, fzfx.ErrAbort) {
 			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 		}
 
@@ -408,7 +408,7 @@ func TestFind_enter(t *testing.T) {
 
 			events := c.events
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
@@ -457,7 +457,7 @@ func TestFind_enterEdges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
@@ -468,7 +468,7 @@ func TestFind_enterEdges(t *testing.T) {
 				},
 			)
 			if c.abort {
-				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+				if !errors.Is(err, fzfx.ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 				return
@@ -502,7 +502,7 @@ func TestFind_WithPreviewWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
 			term.SetEventsV2(events...)
 
@@ -512,7 +512,7 @@ func TestFind_WithPreviewWindow(t *testing.T) {
 					func(i int) string {
 						return tracks[i].Name
 					},
-					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+					fzfx.WithPreviewWindow(func(i, w, h int) string {
 						return c.previewString
 					}),
 				)
@@ -549,7 +549,7 @@ func TestFind_WithPreviewWidthPercent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
@@ -559,10 +559,10 @@ func TestFind_WithPreviewWidthPercent(t *testing.T) {
 					func(i int) string {
 						return tracks[i].Name
 					},
-					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+					fzfx.WithPreviewWindow(func(i, w, h int) string {
 						return "foo"
 					}),
-					fuzzyfinder.WithPreviewWidthPercent(c.percent),
+					fzfx.WithPreviewWidthPercent(c.percent),
 				)
 				if err != nil {
 					t.Fatalf("Find must not return an error, but got '%s'", err)
@@ -583,14 +583,14 @@ func TestFind_WithPreviewMaxLines(t *testing.T) {
 
 	cases := map[string]struct {
 		maxLines int
-		opts     []fuzzyfinder.Option
+		opts     []fzfx.Option
 	}{
 		"prompt bottom": {
 			maxLines: 3,
 		},
 		"prompt top": {
 			maxLines: 3,
-			opts:     []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			opts:     []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
 		},
 		"clamp to terminal height": {
 			maxLines: 20,
@@ -603,16 +603,16 @@ func TestFind_WithPreviewMaxLines(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
 			term.SetEventsV2(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fuzzyfinder.Option{
-					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+				opts := append([]fzfx.Option{
+					fzfx.WithPreviewWindow(func(i, w, h int) string {
 						return previewLines
 					}),
-					fuzzyfinder.WithPreviewMaxLines(c.maxLines),
+					fzfx.WithPreviewMaxLines(c.maxLines),
 				}, c.opts...)
 				_, err := f.Find(
 					tracks,
@@ -637,14 +637,14 @@ func TestFind_WithPreviewLineWrap(t *testing.T) {
 
 	cases := map[string]struct {
 		preview string
-		opts    []fuzzyfinder.Option
+		opts    []fzfx.Option
 	}{
 		"long line": {
 			preview: longLine,
 		},
 		"max lines clip": {
 			preview: longLine,
-			opts:    []fuzzyfinder.Option{fuzzyfinder.WithPreviewMaxLines(2)},
+			opts:    []fzfx.Option{fzfx.WithPreviewMaxLines(2)},
 		},
 	}
 
@@ -654,16 +654,16 @@ func TestFind_WithPreviewLineWrap(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
 			term.SetEventsV2(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fuzzyfinder.Option{
-					fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+				opts := append([]fzfx.Option{
+					fzfx.WithPreviewWindow(func(i, w, h int) string {
 						return c.preview
 					}),
-					fuzzyfinder.WithPreviewLineWrap(),
+					fzfx.WithPreviewLineWrap(),
 				}, c.opts...)
 				_, err := f.Find(
 					tracks,
@@ -689,31 +689,31 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 	}, "\n")
 
 	cases := map[string]struct {
-		opts []fuzzyfinder.Option
+		opts []fzfx.Option
 	}{
 		"prompt bottom": {},
 		"prompt top": {
-			opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
 		},
 		"with preview": {
-			opts: []fuzzyfinder.Option{
-				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+			opts: []fzfx.Option{
+				fzfx.WithPreviewWindow(func(i, w, h int) string {
 					return "Name: preview\nArtist: test"
 				}),
 			},
 		},
 		"with preview max lines": {
-			opts: []fuzzyfinder.Option{
-				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+			opts: []fzfx.Option{
+				fzfx.WithPreviewWindow(func(i, w, h int) string {
 					return previewLines
 				}),
-				fuzzyfinder.WithPreviewMaxLines(3),
+				fzfx.WithPreviewMaxLines(3),
 			},
 		},
 		"prompt top with preview": {
-			opts: []fuzzyfinder.Option{
-				fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop),
-				fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+			opts: []fzfx.Option{
+				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
+				fzfx.WithPreviewWindow(func(i, w, h int) string {
 					return "Name: preview\nArtist: test"
 				}),
 			},
@@ -726,12 +726,12 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
 			term.SetEventsV2(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fuzzyfinder.Option{fuzzyfinder.WithBorderedLayout()}, c.opts...)
+				opts := append([]fzfx.Option{fzfx.WithBorderedLayout()}, c.opts...)
 				_, err := f.Find(
 					tracks,
 					func(i int) string {
@@ -739,7 +739,7 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 					},
 					opts...,
 				)
-				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+				if !errors.Is(err, fzfx.ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 				return term.GetResult()
@@ -751,7 +751,7 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 
-	f, term := fuzzyfinder.NewWithMockedTerminal()
+	f, term := fzfx.NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
 	term.SetEventsV2(events...)
 
@@ -764,7 +764,7 @@ func TestFind_withContext(t *testing.T) {
 			func(i int) string {
 				return tracks[i].Name
 			},
-			fuzzyfinder.WithContext(cancelledCtx),
+			fzfx.WithContext(cancelledCtx),
 		)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
@@ -786,7 +786,7 @@ func TestFind_WithQuery(t *testing.T) {
 	)
 
 	t.Run("no initial query", func(t *testing.T) {
-		f, term := fuzzyfinder.NewWithMockedTerminal()
+		f, term := fzfx.NewWithMockedTerminal()
 		term.SetEventsV2(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
@@ -803,11 +803,11 @@ func TestFind_WithQuery(t *testing.T) {
 	})
 
 	t.Run("has initial query", func(t *testing.T) {
-		f, term := fuzzyfinder.NewWithMockedTerminal()
+		f, term := fzfx.NewWithMockedTerminal()
 		term.SetEventsV2(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
-			idx, err := f.Find(things, thingFunc, fuzzyfinder.WithQuery("three2"))
+			idx, err := f.Find(things, thingFunc, fzfx.WithQuery("three2"))
 
 			if err != nil {
 				t.Fatalf("Find must not return an error, but got '%s'", err)
@@ -826,7 +826,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 	cases := map[string]struct {
 		things   []string
-		moreOpts []fuzzyfinder.Option
+		moreOpts []fzfx.Option
 		expected int
 		abort    bool
 	}{
@@ -840,8 +840,8 @@ func TestFind_WithSelectOne(t *testing.T) {
 		},
 		"has initial query": {
 			things: []string{"one", "two"},
-			moreOpts: []fuzzyfinder.Option{
-				fuzzyfinder.WithQuery("two"),
+			moreOpts: []fzfx.Option{
+				fzfx.WithQuery("two"),
 			},
 			expected: 1,
 		},
@@ -852,7 +852,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			term.SetEventsV2(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			assertWithGolden(t, func(t *testing.T) string {
@@ -861,10 +861,10 @@ func TestFind_WithSelectOne(t *testing.T) {
 					func(i int) string {
 						return c.things[i]
 					},
-					append(c.moreOpts, fuzzyfinder.WithSelectOne())...,
+					append(c.moreOpts, fzfx.WithSelectOne())...,
 				)
 				if c.abort {
-					if !errors.Is(err, fuzzyfinder.ErrAbort) {
+					if !errors.Is(err, fzfx.ErrAbort) {
 						t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 					}
 				} else {
@@ -888,7 +888,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("not a slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := fuzzyfinder.New()
+		f := fzfx.New()
 		_, err := f.Find("", func(i int) string { return "" })
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -898,7 +898,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("itemFunc is nil", func(t *testing.T) {
 		t.Parallel()
 
-		f := fuzzyfinder.New()
+		f := fzfx.New()
 		_, err := f.Find([]string{}, nil)
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -913,7 +913,7 @@ func TestFindMulti(t *testing.T) {
 		events   []tcell.Event
 		expected []int
 		abort    bool
-		opts     []fuzzyfinder.Option
+		opts     []fzfx.Option
 	}{
 		"input glow": {events: runes("glow"), expected: []int{5}},
 		"select two items": {events: keys([]input{
@@ -931,7 +931,7 @@ func TestFindMulti(t *testing.T) {
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 		}...), expected: []int{0}},
 		"prompt top tab toward near-prompt": {
-			opts: []fuzzyfinder.Option{fuzzyfinder.WithPromptPosition(fuzzyfinder.PromptPositionTop)},
+			opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
 			events: keys([]input{
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
@@ -951,12 +951,12 @@ func TestFindMulti(t *testing.T) {
 
 			events := c.events
 
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.SetEventsV2(events...)
 
-			opts := append([]fuzzyfinder.Option{
-				fuzzyfinder.WithPreviewWindow(func(i, width, height int) string {
+			opts := append([]fzfx.Option{
+				fzfx.WithPreviewWindow(func(i, width, height int) string {
 					if i == -1 {
 						return "not found"
 					}
@@ -972,7 +972,7 @@ func TestFindMulti(t *testing.T) {
 				opts...,
 			)
 			if c.abort {
-				if !errors.Is(err, fuzzyfinder.ErrAbort) {
+				if !errors.Is(err, fzfx.ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 				return
@@ -1008,13 +1008,13 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			term.SetEventsV2(events...)
 
 			_, err := f.Find(
 				tracks,
 				itemFunc,
-				fuzzyfinder.WithPreviewWindow(previewWindow),
+				fzfx.WithPreviewWindow(previewWindow),
 			)
 			if err != nil {
 				b.Fatalf("should not return an error, but got '%s'", err)
@@ -1026,15 +1026,15 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := fuzzyfinder.NewWithMockedTerminal()
+			f, term := fzfx.NewWithMockedTerminal()
 			term.SetEventsV2(events...)
 
 			var mu sync.RWMutex
 			_, err := f.Find(
 				&tracks,
 				itemFunc,
-				fuzzyfinder.WithPreviewWindow(previewWindow),
-				fuzzyfinder.WithHotReloadLock(mu.RLocker()),
+				fzfx.WithPreviewWindow(previewWindow),
+				fzfx.WithHotReloadLock(mu.RLocker()),
 			)
 			if err != nil {
 				b.Fatalf("should not return an error, but got '%s'", err)

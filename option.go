@@ -1,4 +1,4 @@
-package fuzzyfinder
+package fzfx
 
 import (
 	"context"
@@ -125,7 +125,7 @@ func WithBorderedLayout() Option {
 // WithHotReloadLock reloads the passed slice automatically when some entries are appended.
 // The caller must pass a pointer of the slice instead of the slice itself.
 // The caller must pass a RLock which is used to synchronize access to the slice.
-// The caller must not lock in the itemFunc passed to Find or FindMulti because it will be locked by the fuzzyfinder.
+// The caller must not lock in the itemFunc passed to Find or FindMulti because it will be locked by the fzfx.
 // If used together with WithPreviewWindow, the caller must use the RLock only in the previewFunc passed to WithPreviewWindow.
 // Growth reuses prior item strings. Shrink rebuilds. Same-length edits are not observed.
 // Lock order - hold hotReloadLock only across Len and itemFunc snapshot, then unlock before updateItems which takes stateMu.

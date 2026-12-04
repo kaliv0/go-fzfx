@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	fuzzyfinder "github.com/kaliv0/go-fzfx"
+	fzfx "github.com/kaliv0/go-fzfx"
 	isatty "github.com/mattn/go-isatty"
 	"github.com/spf13/pflag"
 )
@@ -32,12 +32,12 @@ func main() {
 		}
 	}(&slice)
 
-	idxs, err := fuzzyfinder.FindMulti(
+	idxs, err := fzfx.FindMulti(
 		&slice,
 		func(i int) string {
 			return slice[i]
 		},
-		fuzzyfinder.WithHotReloadLock(mut.RLocker()),
+		fzfx.WithHotReloadLock(mut.RLocker()),
 	)
 	if err != nil {
 		log.Fatal(err)

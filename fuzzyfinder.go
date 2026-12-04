@@ -1,7 +1,7 @@
-// Package fuzzyfinder provides terminal user interfaces for fuzzy-finding.
+// Package fzfx provides terminal user interfaces for fuzzy-finding.
 //
 // Note that, all functions are not goroutine-safe.
-package fuzzyfinder
+package fzfx
 
 import (
 	"context"

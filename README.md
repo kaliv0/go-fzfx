@@ -3,10 +3,10 @@
 [![PkgGoDev](https://pkg.go.dev/badge/github.com/kaliv0/go-fzfx)](https://pkg.go.dev/github.com/kaliv0/go-fzfx)
 [![GitHub Actions](https://github.com/kaliv0/go-fzfx/workflows/main/badge.svg)](https://github.com/kaliv0/go-fzfx/actions)
 
-Fork of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder) used by [Homie](https://github.com/kaliv0/homie). The Go module path is `github.com/kaliv0/go-fzfx`; the import package name remains `fuzzyfinder`.
+Fork of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder) used by [Homie](https://github.com/kaliv0/homie). The Go module path is `github.com/kaliv0/go-fzfx`; the import package name remains `fzfx`.
 
 ```go
-import fuzzyfinder "github.com/kaliv0/go-fzfx"
+import fzfx "github.com/kaliv0/go-fzfx"
 ```
 
 `go-fzfx` is a Go library that provides fuzzy-finding with an fzf-like terminal user interface.
@@ -54,12 +54,12 @@ var tracks = []Track{
 }
 
 func main() {
-    idx, err := fuzzyfinder.FindMulti(
+    idx, err := fzfx.FindMulti(
         tracks,
         func(i int) string {
             return tracks[i].Name
         },
-        fuzzyfinder.WithPreviewWindow(func(i, w, h int) string {
+        fzfx.WithPreviewWindow(func(i, w, h int) string {
             if i == -1 {
                 return ""
             }
@@ -84,24 +84,24 @@ You can preselect items using the `WithPreselected` option. It works in both `Fi
 ``` go
 // Single selection mode
 // The cursor will be positioned on the first item that matches the predicate
-idx, err := fuzzyfinder.Find(
+idx, err := fzfx.Find(
     tracks,
     func(i int) string {
         return tracks[i].Name
     },
-    fuzzyfinder.WithPreselected(func(i int) bool {
+    fzfx.WithPreselected(func(i int) bool {
         return tracks[i].Name == "bar"
     }),
 )
 
 // Multi selection mode
 // All items that match the predicate will be selected initially
-idxs, err := fuzzyfinder.FindMulti(
+idxs, err := fzfx.FindMulti(
     tracks,
     func(i int) string {
         return tracks[i].Name
     },
-    fuzzyfinder.WithPreselected(func(i int) bool {
+    fzfx.WithPreselected(func(i int) bool {
         return tracks[i].Artist == "artist2"
     }),
 )
