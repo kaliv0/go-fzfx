@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+
 	"github.com/kaliv0/go-fzfx/matching"
 )
 
@@ -341,7 +342,7 @@ func TestFilter_updateItemsConcurrent(t *testing.T) {
 	defer close(done)
 
 	var wg sync.WaitGroup
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
@@ -351,7 +352,7 @@ func TestFilter_updateItemsConcurrent(t *testing.T) {
 			defer wg.Done()
 			grown := make([]string, 0, len(base)+n)
 			grown = append(grown, base...)
-			for j := 0; j < n; j++ {
+			for range n {
 				grown = append(grown, "apex")
 			}
 			f.updateItems(grown, allMatchedFor(grown))
@@ -755,7 +756,7 @@ func TestSyncHotReloadItems_concurrentWithFilter(t *testing.T) {
 	defer close(done)
 
 	var wg sync.WaitGroup
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

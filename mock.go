@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/gdamore/tcell/v2"
-	runewidth "github.com/mattn/go-runewidth"
+	"github.com/mattn/go-runewidth"
 )
 
 type simScreen tcell.SimulationScreen
@@ -44,7 +44,7 @@ func (m *TerminalMock) SetEventsV2(events ...tcell.Event) {
 // GetResult returns a flushed string that is displayed to the actual terminal.
 // It contains all escape sequences such that ANSI escape code.
 func (m *TerminalMock) GetResult() string {
-	var s string
+	var s strings.Builder
 
 	// set cursor for snapshot test
 	setCursor := func() {
@@ -64,7 +64,7 @@ func (m *TerminalMock) GetResult() string {
 
 	cells, width, height := m.simScreen.GetContents()
 
-	for h := 0; h < height; h++ {
+	for h := range height {
 		prevFg, prevBg := tcell.ColorDefault, tcell.ColorDefault
 
 		for w := 0; w < width; w++ {
@@ -73,28 +73,28 @@ func (m *TerminalMock) GetResult() string {
 			if fg != prevFg || bg != prevBg {
 				prevFg, prevBg = fg, bg
 
-				s += "\x1b\x5b\x6d" // Reset previous color.
+				s.WriteString("\x1b\x5b\x6d") // Reset previous color.
 				v := parseAttrV2(fg, bg, attr)
-				s += v
+				s.WriteString(v)
 			}
 
 			if len(cell.Runes) == 0 {
-				s += " "
+				s.WriteString(" ")
 				continue
 			}
-			s += string(cell.Runes)
+			s.WriteString(string(cell.Runes))
 			rw := runewidth.RuneWidth(cell.Runes[0])
 			if rw != 0 {
 				w += rw - 1
 			}
 		}
-		s += "\n"
+		s.WriteString("\n")
 	}
-	s += "\x1b\x5b\x6d" // Reset previous color.
+	s.WriteString("\x1b\x5b\x6d") // Reset previous color.
 
 	m.resultMu.Unlock()
 
-	return s
+	return s.String()
 }
 
 // UseMockedTerminal switches the terminal, which is used from

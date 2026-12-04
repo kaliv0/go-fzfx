@@ -52,7 +52,6 @@ func TestPreviewSplitX(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			got := previewSplitX(c.width, c.percent)
@@ -94,7 +93,6 @@ func TestPreviewFrameY(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			gotY0, gotY1 := previewFrameY(c.height, c.maxLines, c.pos)
@@ -294,7 +292,6 @@ func TestTruncateRunesToWidth(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			got := truncateRunesToWidth([]rune(c.input), c.maxWidth)
@@ -334,7 +331,6 @@ func TestInputFitsRune(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			got := inputFitsRune([]rune(c.input), c.r, c.maxWidth)
@@ -363,7 +359,6 @@ func TestCountBoxX(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			x0, x1, ok := countBoxX(c.width)
@@ -400,7 +395,6 @@ func TestPromptInputMaxWidth(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			o := &opt{borderedLayout: c.bordered, previewWidthPercent: c.percent}
@@ -524,7 +518,6 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 

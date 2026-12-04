@@ -29,7 +29,6 @@ func TestMatch(t *testing.T) {
 		"Twinkle Snow",
 	}
 	for name, c := range cases {
-		c := c
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 

@@ -13,7 +13,7 @@ func (f *finder) updateItems(items []string, allMatched []matching.Matched) {
 
 	// Apply preselection to any new items
 	if f.opt.multi {
-		for i := 0; i < len(items); i++ {
+		for i := range items {
 			// Check if this item is not already in the selection and should be preselected
 			if _, exists := f.state.selection[i]; !exists && f.opt.preselected(i) {
 				f.state.selection[i] = f.state.selectionIdx

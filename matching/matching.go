@@ -184,7 +184,7 @@ func (sc *foldScratch) asciiLower(s string) []byte {
 	} else {
 		sc.buf = sc.buf[:n]
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		c := s[i]
 		if c >= 'A' && c <= 'Z' {
 			c += 'a' - 'A'
@@ -241,11 +241,11 @@ func contiguousPos(s, substr string) (ok bool, pos [2]int) {
 	if substr == "" {
 		return false, [2]int{-1, -1}
 	}
-	byteIdx := strings.Index(s, substr)
-	if byteIdx < 0 {
+	before, _, ok := strings.Cut(s, substr)
+	if !ok {
 		return false, [2]int{-1, -1}
 	}
-	from := utf8.RuneCountInString(s[:byteIdx])
+	from := utf8.RuneCountInString(before)
 	to := from + utf8.RuneCountInString(substr) - 1
 	return true, [2]int{from, to}
 }

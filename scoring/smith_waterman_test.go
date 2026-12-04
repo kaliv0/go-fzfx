@@ -24,7 +24,6 @@ func Test_smithWaterman(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		name := fmt.Sprintf("%s-%s", c.s1, c.s2)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

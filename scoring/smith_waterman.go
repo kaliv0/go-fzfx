@@ -114,7 +114,7 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		fmt.Printf("max score = %d (%d, %d)\n\n", maxScore, maxI, maxJ)
 		printSlice := func(m []int32) {
 			fmt.Printf("%4c     ", '|')
-			for i := 0; i < n2; i++ {
+			for i := range n2 {
 				fmt.Printf("%3c ", s2[i])
 			}
 			fmt.Printf("\n-------------------------\n")
@@ -177,7 +177,7 @@ func isDebug() bool {
 	return os.Getenv("DEBUG") != ""
 }
 
-var delimiterRunes = map[rune]interface{}{
+var delimiterRunes = map[rune]any{
 	'(': nil,
 	'[': nil,
 	'{': nil,

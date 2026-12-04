@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,7 +14,8 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/google/go-cmp/cmp"
-	fzfx "github.com/kaliv0/go-fzfx"
+
+	"github.com/kaliv0/go-fzfx"
 )
 
 var (
@@ -56,14 +56,14 @@ func assertWithGolden(t *testing.T, f func(t *testing.T) string) {
 	fname := normalizeFilename(name)
 
 	if *update {
-		if err := ioutil.WriteFile(fname, []byte(actual), 0600); err != nil {
+		if err := os.WriteFile(fname, []byte(actual), 0600); err != nil {
 			t.Fatalf("failed to update the golden file: %s", err)
 		}
 		return
 	}
 
 	// Load the golden file.
-	b, err := ioutil.ReadFile(fname)
+	b, err := os.ReadFile(fname)
 	if err != nil {
 		t.Fatalf("failed to load a golden file: %s", err)
 	}
@@ -280,7 +280,6 @@ func TestFind(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -401,7 +400,6 @@ func TestFind_enter(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -497,7 +495,6 @@ func TestFind_WithPreviewWindow(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -544,7 +541,6 @@ func TestFind_WithPreviewWidthPercent(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -598,7 +594,6 @@ func TestFind_WithPreviewMaxLines(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -649,7 +644,6 @@ func TestFind_WithPreviewLineWrap(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -721,7 +715,6 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -848,7 +841,6 @@ func TestFind_WithSelectOne(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		c := c
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

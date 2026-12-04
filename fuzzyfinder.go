@@ -16,8 +16,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/mattn/go-runewidth"
+
 	"github.com/kaliv0/go-fzfx/matching"
-	runewidth "github.com/mattn/go-runewidth"
 )
 
 var (
@@ -394,7 +395,7 @@ func (f *finder) moveCursorScreen(delta int, matchedLinesCount int, lay screenLa
 	f.state.cursorY -= min(step, f.state.cursorY)
 }
 
-func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Option) ([]int, error) {
+func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]int, error) {
 	if itemFunc == nil {
 		return nil, errors.New("itemFunc must not be nil")
 	}
@@ -405,7 +406,7 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 	}
 
 	rv := reflect.ValueOf(slice)
-	if opt.hotReload && (rv.Kind() != reflect.Ptr || reflect.Indirect(rv).Kind() != reflect.Slice) {
+	if opt.hotReload && (rv.Kind() != reflect.Pointer || reflect.Indirect(rv).Kind() != reflect.Slice) {
 		return nil, fmt.Errorf("the first argument must be a pointer to a slice, but got %T", slice)
 	} else if !opt.hotReload && rv.Kind() != reflect.Slice {
 		return nil, fmt.Errorf("the first argument must be a slice, but got %T", slice)
@@ -427,7 +428,7 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 	defer cancel()
 
 	inited := make(chan struct{})
-	if opt.hotReload && rv.Kind() == reflect.Ptr {
+	if opt.hotReload && rv.Kind() == reflect.Pointer {
 		opt.hotReloadLock.Lock()
 		rvv := reflect.Indirect(rv)
 		items, matched = makeItems(rvv.Len(), itemFunc)
@@ -537,12 +538,12 @@ func (f *finder) find(slice interface{}, itemFunc func(i int) string, opts []Opt
 // selected.
 //
 // Find returns ErrAbort if a call to Find is finished with no selection.
-func Find(slice interface{}, itemFunc func(i int) string, opts ...Option) (int, error) {
+func Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
 	f := newFinder()
 	return f.Find(slice, itemFunc, opts...)
 }
 
-func (f *finder) Find(slice interface{}, itemFunc func(i int) string, opts ...Option) (int, error) {
+func (f *finder) Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
 	res, err := f.find(slice, itemFunc, opts)
 
 	if err != nil {
@@ -553,12 +554,12 @@ func (f *finder) Find(slice interface{}, itemFunc func(i int) string, opts ...Op
 
 // FindMulti is nearly the same as Find. The only difference from Find is that
 // the user can select multiple items at once, by using the tab key.
-func FindMulti(slice interface{}, itemFunc func(i int) string, opts ...Option) ([]int, error) {
+func FindMulti(slice any, itemFunc func(i int) string, opts ...Option) ([]int, error) {
 	f := newFinder()
 	return f.FindMulti(slice, itemFunc, opts...)
 }
 
-func (f *finder) FindMulti(slice interface{}, itemFunc func(i int) string, opts ...Option) ([]int, error) {
+func (f *finder) FindMulti(slice any, itemFunc func(i int) string, opts ...Option) ([]int, error) {
 	opts = append(opts, withMulti())
 	res, err := f.find(slice, itemFunc, opts)
 	return res, err
