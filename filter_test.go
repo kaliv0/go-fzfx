@@ -464,6 +464,92 @@ func setInput(f *finder, query string) {
 	f.stateMu.Unlock()
 }
 
+func TestFilter_queryChangeResetsCursor(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"alpha", "alpine", "beta", "delta", "gamma", "gape"}
+	opt := defaultOption
+	f := initTestFinder(t, items, opt)
+	f.filter()
+
+	f.stateMu.Lock()
+	f.state.y = 4
+	f.state.cursorY = 3
+	f.stateMu.Unlock()
+
+	setInput(f, "a")
+	f.filter()
+
+	f.stateMu.RLock()
+	y, cursorY := f.state.y, f.state.cursorY
+	matched := append([]matching.Matched(nil), f.state.matched...)
+	f.stateMu.RUnlock()
+
+	if y != 0 || cursorY != 0 {
+		t.Fatalf("after query change y=%d cursorY=%d, want 0,0", y, cursorY)
+	}
+	if len(matched) == 0 {
+		t.Fatal("expected matches for query \"a\"")
+	}
+}
+
+func TestFilter_sameQueryGrowthKeepsCursor(t *testing.T) {
+	t.Parallel()
+
+	base := []string{"apple", "apricot", "banana", "grape"}
+	opt := defaultOption
+	opt.query = "ap"
+	f := initTestFinder(t, base, opt)
+
+	f.stateMu.Lock()
+	if len(f.state.matched) < 2 {
+		f.stateMu.Unlock()
+		t.Fatal("need at least 2 matches")
+	}
+	f.state.y = 1
+	f.state.cursorY = 1
+	f.stateMu.Unlock()
+
+	grown := append(append([]string(nil), base...), "application", "apex")
+	f.updateItems(grown, allMatchedFor(grown))
+	f.filter()
+
+	f.stateMu.RLock()
+	y, cursorY := f.state.y, f.state.cursorY
+	f.stateMu.RUnlock()
+
+	// Same query must not force-reset to top; slot may point at a different Idx after re-sort.
+	if y != 1 || cursorY != 1 {
+		t.Fatalf("same-query growth y=%d cursorY=%d, want 1,1 (no force reset)", y, cursorY)
+	}
+}
+
+func TestFilter_queryChangePreselectedWins(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"alpha", "alpine", "beta", "delta"}
+	opt := defaultOption
+	opt.preselected = func(i int) bool { return i == 2 } // beta
+	f := initTestFinder(t, items, opt)
+
+	f.stateMu.Lock()
+	f.state.y = 3
+	f.state.cursorY = 2
+	f.stateMu.Unlock()
+
+	setInput(f, "b")
+	f.filter()
+
+	f.stateMu.RLock()
+	y := f.state.y
+	idx := f.state.matched[y].Idx
+	f.stateMu.RUnlock()
+
+	if idx != 2 {
+		t.Fatalf("preselected should win after query change: Idx=%d y=%d, want Idx=2", idx, y)
+	}
+}
+
 func TestFilter_querySuffixAppend(t *testing.T) {
 	t.Parallel()
 

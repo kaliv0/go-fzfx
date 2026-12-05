@@ -125,9 +125,12 @@ func (f *finder) filter() {
 	}
 	notify = true
 
+	queryChanged := input != lastInput
 	f.state.matched = matchedItems
 	f.itemCountAtLastFilter = scoredLen
 	f.lastFilterInput = input
+	// Invalidate preview cache so the next draw refetches text for the current selection.
+	f.previewCacheWidth = -1
 
 	if len(f.state.matched) == 0 {
 		f.state.cursorY = 0
@@ -148,6 +151,10 @@ func (f *finder) filter() {
 	}
 
 	switch {
+	case queryChanged:
+		// Fresh query: selection starts at the top of the new match list.
+		f.state.y = 0
+		f.state.cursorY = 0
 	case f.state.cursorY >= len(f.state.matched):
 		f.state.cursorY = len(f.state.matched) - 1
 		f.state.y = len(f.state.matched) - 1
