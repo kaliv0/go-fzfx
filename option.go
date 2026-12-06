@@ -25,6 +25,7 @@ type opt struct {
 	selectOne           bool
 	preselected         func(i int) bool
 	onFilter            func(query string, matchCount int)
+	onCursor            func(query string, cursorIndex, matchCount int)
 }
 
 type mode int
@@ -130,7 +131,7 @@ func WithBorderedLayout() Option {
 // Growth reuses prior item strings. Shrink rebuilds. Same-length edits are not observed.
 // Lock order - hold hotReloadLock only across Len and itemFunc snapshot, then unlock before updateItems which takes stateMu.
 // Never hold hotReloadLock across stateMu. filter scores unlocked, then publishes under stateMu Lock.
-// notifyFilter and onFilter run after unlock. _draw and _drawPreview run under stateMu.
+// notifyFilter, notifyCursor, onFilter and onCursor run after unlock. _draw and _drawPreview run under stateMu.
 // previewFunc runs under that hold. Caller RLock for hot-reload data belongs only in previewFunc.
 func WithHotReloadLock(lock sync.Locker) Option {
 	return func(o *opt) {
@@ -243,5 +244,17 @@ func WithPreselected(f func(i int) bool) Option {
 func WithOnFilter(f func(query string, matchCount int)) Option {
 	return func(o *opt) {
 		o.onFilter = f
+	}
+}
+
+// WithOnCursor calls f after the selection cursor moves - arrow, page, or Tab step.
+// f runs on the event goroutine after stateMu is released.
+// f must not take finder locks, must not block, and must not do IO.
+// f must not call Find or FindMulti or otherwise re-enter the finder.
+// Safe to signal a buffered channel with a non-blocking send.
+// See WithHotReloadLock for lock order across hot-reload and filter.
+func WithOnCursor(f func(query string, cursorIndex, matchCount int)) Option {
+	return func(o *opt) {
+		o.onCursor = f
 	}
 }

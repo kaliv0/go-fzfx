@@ -245,12 +245,26 @@ func (f *finder) readKey(ctx context.Context) error {
 	}
 
 	f.stateMu.Lock()
-	defer f.stateMu.Unlock()
+	notify := false
+	var q string
+	var cursorIdx, matchCount int
+	defer func() {
+		f.stateMu.Unlock()
+		if notify {
+			f.notifyCursor(q, cursorIdx, matchCount)
+		}
+	}()
 
 	_, screenHeight := f.term.Size()
 	matchedLinesCount := len(f.state.matched)
 	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 	pageScrollBy := lay.pageScrollBy
+	snapCursor := func() {
+		notify = true
+		q = string(f.state.input)
+		cursorIdx = f.state.y
+		matchCount = len(f.state.matched)
+	}
 
 	switch e := e.(type) {
 	case *tcell.EventKey:
@@ -314,12 +328,16 @@ func (f *finder) readKey(ctx context.Context) error {
 			f.state.x = 0
 		case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
 			f.moveCursorScreen(1, matchedLinesCount, lay)
+			snapCursor()
 		case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
 			f.moveCursorScreen(-1, matchedLinesCount, lay)
+			snapCursor()
 		case tcell.KeyPgUp:
 			f.moveCursorScreen(pageScrollBy, matchedLinesCount, lay)
+			snapCursor()
 		case tcell.KeyPgDn:
 			f.moveCursorScreen(-pageScrollBy, matchedLinesCount, lay)
+			snapCursor()
 		case tcell.KeyTab:
 			if !f.opt.multi {
 				return nil
@@ -332,11 +350,15 @@ func (f *finder) readKey(ctx context.Context) error {
 				f.state.selectionIdx++
 			}
 			// Tab always steps toward near-prompt matched index, not screen direction.
+			prevY, prevCursorY := f.state.y, f.state.cursorY
 			if f.state.y > 0 {
 				f.state.y--
 			}
 			if f.state.cursorY > 0 {
 				f.state.cursorY--
+			}
+			if f.state.y != prevY || f.state.cursorY != prevCursorY {
+				snapCursor()
 			}
 		default:
 			if e.Rune() != 0 {

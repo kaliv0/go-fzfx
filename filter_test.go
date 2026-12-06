@@ -29,11 +29,17 @@ func allMatchedFor(items []string) []matching.Matched {
 
 func initTestFinder(t *testing.T, items []string, opt opt) *finder {
 	t.Helper()
-	f, _ := NewWithMockedTerminal()
+	f, _ := initTestFinderTerm(t, items, opt)
+	return f
+}
+
+func initTestFinderTerm(t *testing.T, items []string, opt opt) (*finder, *TerminalMock) {
+	t.Helper()
+	f, term := NewWithMockedTerminal()
 	if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), opt); err != nil {
 		t.Fatalf("initFinder: %v", err)
 	}
-	return f
+	return f, term
 }
 
 func snapshotMatched(f *finder) []matching.Matched {

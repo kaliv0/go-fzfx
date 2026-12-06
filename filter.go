@@ -33,6 +33,13 @@ func (f *finder) notifyFilter(query string, matchCount int) {
 	f.opt.onFilter(query, matchCount)
 }
 
+func (f *finder) notifyCursor(query string, cursorIndex, matchCount int) {
+	if f.opt == nil || f.opt.onCursor == nil {
+		return
+	}
+	f.opt.onCursor(query, cursorIndex, matchCount)
+}
+
 // sameItems reports whether a and b share length and, when non-empty, backing array.
 func sameItems(a, b []string) bool {
 	if len(a) != len(b) {
@@ -47,7 +54,7 @@ func sameItems(a, b []string) bool {
 func makeMatched(n int) []matching.Matched {
 	matched := make([]matching.Matched, n)
 	for i := range n {
-		matched[i] = matching.Matched{Idx: i} //nolint:exhaustivestruct
+		matched[i] = matching.Matched{Idx: i}
 	}
 	return matched
 }
