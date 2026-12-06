@@ -44,7 +44,7 @@ func Benchmark_smithWaterman(b *testing.B) {
 	s1 := []rune("TACGGGCCCGCTA")
 	s2 := []rune("TAGCCCTA")
 	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		smithWaterman(s1, s2)
 	}
 }

@@ -342,6 +342,9 @@ func (f *finder) readKey(ctx context.Context) error {
 			if !f.opt.multi {
 				return nil
 			}
+			if matchedLinesCount == 0 {
+				return nil
+			}
 			idx := f.state.matched[f.state.y].Idx
 			if _, ok := f.state.selection[idx]; ok {
 				delete(f.state.selection, idx)

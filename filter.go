@@ -1,6 +1,8 @@
 package fzfx
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/kaliv0/go-fzfx/matching"
@@ -20,6 +22,31 @@ func (f *finder) updateItems(items []string, allMatched []matching.Matched) {
 				f.state.selectionIdx++
 			}
 		}
+	}
+
+	n := len(items)
+	// Clamp so append-only refilter will not treat a pruned prefix as fully scored past n.
+	if f.itemCountAtLastFilter > n {
+		f.itemCountAtLastFilter = n
+	}
+	// Clone before delete - filter may still read the prior matched backing unlocked.
+	if slices.ContainsFunc(f.state.matched, func(m matching.Matched) bool { return m.Idx >= n }) {
+		f.state.matched = slices.DeleteFunc(slices.Clone(f.state.matched), func(m matching.Matched) bool {
+			return m.Idx >= n
+		})
+	}
+	if len(f.state.matched) == 0 {
+		f.state.y = 0
+		f.state.cursorY = 0
+	} else {
+		last := len(f.state.matched) - 1
+		f.state.y = min(f.state.y, last)
+		f.state.cursorY = min(min(f.state.cursorY, last), f.state.y)
+	}
+	if f.opt.multi {
+		maps.DeleteFunc(f.state.selection, func(idx, _ int) bool {
+			return idx >= n
+		})
 	}
 
 	f.stateMu.Unlock()
@@ -111,8 +138,11 @@ func (f *finder) filter() {
 		matchedItems = matching.MergeMatched(prevMatched, suffix)
 	case lastInput != "" && strings.HasPrefix(input, lastInput) && len(input) > len(lastInput) && len(items) == itemCountAtLast:
 		matchedItems = matching.FindAllMatched(input, items, prevMatched, matchOpts...)
+	case lastInput != "" && strings.HasPrefix(input, lastInput) && len(input) > len(lastInput) && len(items) > itemCountAtLast:
+		narrowed := matching.FindAllMatched(input, items, prevMatched, matchOpts...)
+		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matchOpts...)
+		matchedItems = matching.MergeMatched(narrowed, suffix)
 	default:
-		// TODO - revisit same-tick query append plus item append via P1b then P1a.
 		matchedItems = matching.FindAll(input, items, matchOpts...)
 	}
 
@@ -159,7 +189,7 @@ func (f *finder) filter() {
 
 	switch {
 	case queryChanged:
-		// Fresh query: selection starts at the top of the new match list.
+		// Fresh query - selection starts at the top of the new match list.
 		f.state.y = 0
 		f.state.cursorY = 0
 	case f.state.cursorY >= len(f.state.matched):

@@ -1,11 +1,15 @@
 package fzfx
 
 import (
+	"context"
+	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
@@ -200,6 +204,289 @@ func TestOnFilter_hotReloadAppend(t *testing.T) {
 	}
 }
 
+type onCursorCall struct {
+	q string
+	y int
+	n int
+}
+
+func captureOnCursor(opt *opt) (*sync.Mutex, *[]onCursorCall) {
+	var mu sync.Mutex
+	var calls []onCursorCall
+	opt.onCursor = func(query string, cursorIndex, matchCount int) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, onCursorCall{query, cursorIndex, matchCount})
+	}
+	return &mu, &calls
+}
+
+func readKeyEvent(t *testing.T, f *finder, term *TerminalMock, key tcell.Key) {
+	t.Helper()
+	readKeyRune(t, f, term, key, rune(key))
+}
+
+func readKeyRune(t *testing.T, f *finder, term *TerminalMock, key tcell.Key, ch rune) {
+	t.Helper()
+	term.SetEventsV2(tcell.NewEventKey(key, ch, tcell.ModNone))
+	if err := f.readKey(context.Background()); err != nil {
+		t.Fatalf("readKey: %v", err)
+	}
+}
+
+func assertOnCursorCalls(t *testing.T, mu *sync.Mutex, calls *[]onCursorCall, want int) []onCursorCall {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*calls) != want {
+		t.Fatalf("onCursor calls = %d, want %d", len(*calls), want)
+	}
+	out := make([]onCursorCall, len(*calls))
+	copy(out, *calls)
+	return out
+}
+
+func assertOnCursorPayload(t *testing.T, got onCursorCall, wantQ string, wantY, wantN int) {
+	t.Helper()
+	if got.q != wantQ || got.y != wantY || got.n != wantN {
+		t.Fatalf("onCursor = {%q, %d, %d}, want {%q, %d, %d}", got.q, got.y, got.n, wantQ, wantY, wantN)
+	}
+}
+
+func TestOnCursor_moveFires(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c", "d"}
+	cases := []struct {
+		name      string
+		prompt    promptPosition
+		towardEnd tcell.Key
+		query     string
+		wantY     int
+	}{
+		{name: "prompt bottom Up", prompt: PromptPositionBottom, towardEnd: tcell.KeyUp, wantY: 1},
+		{name: "prompt top Down", prompt: PromptPositionTop, towardEnd: tcell.KeyDown, wantY: 1},
+		{name: "non-empty query", prompt: PromptPositionBottom, towardEnd: tcell.KeyUp, query: "x", wantY: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.promptPosition = tc.prompt
+			mu, calls := captureOnCursor(&opt)
+			f, term := initTestFinderTerm(t, items, opt)
+
+			if tc.query != "" {
+				f.stateMu.Lock()
+				f.state.input = []rune(tc.query)
+				f.state.x = len(tc.query)
+				f.state.cursorX = len(tc.query)
+				f.stateMu.Unlock()
+			}
+
+			readKeyEvent(t, f, term, tc.towardEnd)
+
+			got := assertOnCursorCalls(t, mu, calls, 1)[0]
+			assertOnCursorPayload(t, got, tc.query, tc.wantY, len(items))
+		})
+	}
+}
+
+func TestOnCursor_afterUnlock(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"alpha", "beta", "gamma"}
+	opt := defaultOption
+	f, term := NewWithMockedTerminal()
+	done := make(chan struct{})
+	opt.onCursor = func(query string, cursorIndex, matchCount int) {
+		locked := make(chan struct{})
+		go func() {
+			f.stateMu.Lock()
+			close(locked)
+			f.stateMu.Unlock()
+		}()
+		select {
+		case <-locked:
+			close(done)
+		case <-time.After(2 * time.Second):
+			t.Error("onCursor ran while stateMu was held")
+			close(done)
+		}
+	}
+	if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), opt); err != nil {
+		t.Fatalf("initFinder: %v", err)
+	}
+
+	readKeyEvent(t, f, term, tcell.KeyUp)
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for onCursor")
+	}
+}
+
+func TestOnCursor_atEndStillFires(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c", "d"}
+	cases := []struct {
+		name      string
+		prompt    promptPosition
+		towardEnd tcell.Key
+	}{
+		{name: "prompt bottom Up", prompt: PromptPositionBottom, towardEnd: tcell.KeyUp},
+		{name: "prompt bottom PgUp", prompt: PromptPositionBottom, towardEnd: tcell.KeyPgUp},
+		{name: "prompt top Down", prompt: PromptPositionTop, towardEnd: tcell.KeyDown},
+		{name: "prompt top PgDn", prompt: PromptPositionTop, towardEnd: tcell.KeyPgDn},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.promptPosition = tc.prompt
+			mu, calls := captureOnCursor(&opt)
+			f, term := initTestFinderTerm(t, items, opt)
+
+			end := len(items) - 1
+			f.stateMu.Lock()
+			f.state.y = end
+			f.state.cursorY = end
+			f.stateMu.Unlock()
+
+			readKeyEvent(t, f, term, tc.towardEnd)
+
+			got := assertOnCursorCalls(t, mu, calls, 1)[0]
+			assertOnCursorPayload(t, got, "", end, len(items))
+		})
+	}
+}
+
+func TestOnCursor_typingDoesNotFire(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"apple", "banana"}
+	opt := defaultOption
+	mu, calls := captureOnCursor(&opt)
+	f, term := initTestFinderTerm(t, items, opt)
+
+	readKeyRune(t, f, term, tcell.KeyRune, 'a')
+	assertOnCursorCalls(t, mu, calls, 0)
+
+	readKeyEvent(t, f, term, tcell.KeyBackspace)
+	assertOnCursorCalls(t, mu, calls, 0)
+}
+
+func TestOnCursor_tabStepFires(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c"}
+	opt := defaultOption
+	opt.multi = true
+	mu, calls := captureOnCursor(&opt)
+	f, term := initTestFinderTerm(t, items, opt)
+
+	f.stateMu.Lock()
+	f.state.y = 2
+	f.state.cursorY = 2
+	f.stateMu.Unlock()
+
+	readKeyEvent(t, f, term, tcell.KeyTab)
+
+	got := assertOnCursorCalls(t, mu, calls, 1)[0]
+	assertOnCursorPayload(t, got, "", 1, len(items))
+
+	f.stateMu.Lock()
+	f.state.y = 0
+	f.state.cursorY = 0
+	f.stateMu.Unlock()
+
+	readKeyEvent(t, f, term, tcell.KeyTab)
+	assertOnCursorCalls(t, mu, calls, 1)
+}
+
+func TestReadKey_multiEmptyMatched(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		items []string
+		query string
+		key   tcell.Key
+		want  error
+	}{
+		{name: "empty slice Tab", items: nil, key: tcell.KeyTab},
+		{name: "zero-match query Tab", items: []string{"alpha", "beta"}, query: "zzz", key: tcell.KeyTab},
+		{name: "empty slice Enter", items: nil, key: tcell.KeyEnter, want: errEntered},
+		{name: "zero-match query Enter", items: []string{"alpha", "beta"}, query: "zzz", key: tcell.KeyEnter, want: errEntered},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.multi = true
+			mu, calls := captureOnCursor(&opt)
+			f, term := initTestFinderTerm(t, tc.items, opt)
+
+			if tc.query != "" {
+				f.stateMu.Lock()
+				f.state.input = []rune(tc.query)
+				f.state.x = len(tc.query)
+				f.state.cursorX = len(tc.query)
+				f.stateMu.Unlock()
+				f.filter()
+			}
+
+			f.stateMu.RLock()
+			if len(f.state.matched) != 0 {
+				f.stateMu.RUnlock()
+				t.Fatalf("matched len = %d, want 0", len(f.state.matched))
+			}
+			wantSel := maps.Clone(f.state.selection)
+			wantSelIdx := f.state.selectionIdx
+			wantY, wantCursorY := f.state.y, f.state.cursorY
+			f.stateMu.RUnlock()
+
+			term.SetEventsV2(tcell.NewEventKey(tc.key, rune(tc.key), tcell.ModNone))
+			err := f.readKey(context.Background())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("readKey = %v, want %v", err, tc.want)
+			}
+
+			assertOnCursorCalls(t, mu, calls, 0)
+
+			f.stateMu.RLock()
+			defer f.stateMu.RUnlock()
+			if diff := cmp.Diff(wantSel, f.state.selection); diff != "" {
+				t.Fatalf("selection changed (-want +got):\n%s", diff)
+			}
+			if f.state.selectionIdx != wantSelIdx {
+				t.Fatalf("selectionIdx = %d, want %d", f.state.selectionIdx, wantSelIdx)
+			}
+			if f.state.y != wantY || f.state.cursorY != wantCursorY {
+				t.Fatalf("cursor y/cursorY = %d/%d, want %d/%d", f.state.y, f.state.cursorY, wantY, wantCursorY)
+			}
+		})
+	}
+}
+
+func TestOnCursor_nilOptionNoPanic(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c"}
+	f, term := initTestFinderTerm(t, items, defaultOption)
+
+	readKeyEvent(t, f, term, tcell.KeyUp)
+	readKeyEvent(t, f, term, tcell.KeyPgUp)
+}
+
 func TestUpdateItems_preservesMatched(t *testing.T) {
 	t.Parallel()
 
@@ -230,6 +517,178 @@ func TestUpdateItems_preservesMatched(t *testing.T) {
 	if diff := cmp.Diff(grownAll, allMatched, matchedCmpOpts()); diff != "" {
 		t.Fatalf("allMatched mismatch (-want +got):\n%s", diff)
 	}
+}
+
+func TestUpdateItems_shrinkStaleMatched(t *testing.T) {
+	t.Parallel()
+
+	t.Run("drop OOB high idxs", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"aa", "ab", "ac", "ad", "ae"}
+		f := initTestFinder(t, items, defaultOption)
+
+		f.stateMu.Lock()
+		f.state.y = 4
+		f.state.cursorY = 8
+		f.stateMu.Unlock()
+
+		shrunk := []string{"aa", "ab"}
+		f.updateItems(shrunk, allMatchedFor(shrunk))
+
+		f.stateMu.RLock()
+		defer f.stateMu.RUnlock()
+		n := len(f.state.items)
+		for _, m := range f.state.matched {
+			if m.Idx >= n {
+				t.Fatalf("matched idx %d >= len(items) %d", m.Idx, n)
+			}
+		}
+		last := len(f.state.matched) - 1
+		if f.state.y < 0 || f.state.y > last {
+			t.Fatalf("y=%d out of range for matched len %d", f.state.y, len(f.state.matched))
+		}
+		if f.state.cursorY < 0 || f.state.cursorY > last {
+			t.Fatalf("cursorY=%d out of range for matched len %d", f.state.cursorY, len(f.state.matched))
+		}
+		if f.state.cursorY > f.state.y {
+			t.Fatalf("cursorY=%d > y=%d", f.state.cursorY, f.state.y)
+		}
+	})
+
+	t.Run("draw no panic", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"aa", "ab", "ac", "ad", "ae"}
+		opt := defaultOption
+		opt.previewFunc = func(i, width, height int) string {
+			return ""
+		}
+		f := initTestFinder(t, items, opt)
+
+		f.stateMu.Lock()
+		f.state.y = 4
+		f.state.cursorY = 3
+		f.stateMu.Unlock()
+
+		shrunk := []string{"aa", "ab"}
+		f.updateItems(shrunk, allMatchedFor(shrunk))
+		f.draw(0)
+	})
+
+	t.Run("multi selection prune", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"a", "b", "c", "d", "e"}
+		opt := defaultOption
+		opt.multi = true
+		f := initTestFinder(t, items, opt)
+
+		f.stateMu.Lock()
+		f.state.selection = map[int]int{0: 1, 1: 2, 4: 3}
+		f.state.selectionIdx = 4
+		f.stateMu.Unlock()
+
+		shrunk := []string{"a", "b"}
+		f.updateItems(shrunk, allMatchedFor(shrunk))
+
+		f.stateMu.RLock()
+		defer f.stateMu.RUnlock()
+		n := len(f.state.items)
+		for idx := range f.state.selection {
+			if idx >= n {
+				t.Fatalf("selection key %d >= n %d", idx, n)
+			}
+		}
+		if _, ok := f.state.selection[0]; !ok {
+			t.Fatal("expected selection key 0 kept")
+		}
+		if _, ok := f.state.selection[1]; !ok {
+			t.Fatal("expected selection key 1 kept")
+		}
+		if f.state.selectionIdx != 4 {
+			t.Fatalf("selectionIdx = %d, want 4", f.state.selectionIdx)
+		}
+	})
+
+	t.Run("shrink to 0", func(t *testing.T) {
+		t.Parallel()
+
+		items := []string{"a", "b", "c"}
+		opt := defaultOption
+		opt.multi = true
+		opt.previewFunc = func(i, width, height int) string {
+			return ""
+		}
+		f := initTestFinder(t, items, opt)
+
+		f.stateMu.Lock()
+		f.state.y = 2
+		f.state.cursorY = 1
+		f.state.selection = map[int]int{0: 1, 2: 2}
+		f.state.selectionIdx = 3
+		f.stateMu.Unlock()
+
+		f.updateItems(nil, allMatchedFor(nil))
+
+		f.stateMu.RLock()
+		if len(f.state.matched) != 0 {
+			f.stateMu.RUnlock()
+			t.Fatalf("matched len = %d, want 0", len(f.state.matched))
+		}
+		if f.state.y != 0 || f.state.cursorY != 0 {
+			f.stateMu.RUnlock()
+			t.Fatalf("y/cursorY = %d/%d, want 0/0", f.state.y, f.state.cursorY)
+		}
+		if len(f.state.selection) != 0 {
+			f.stateMu.RUnlock()
+			t.Fatalf("selection = %v, want empty", f.state.selection)
+		}
+		if f.state.selectionIdx != 3 {
+			f.stateMu.RUnlock()
+			t.Fatalf("selectionIdx = %d, want 3", f.state.selectionIdx)
+		}
+		f.stateMu.RUnlock()
+
+		f.draw(0)
+	})
+
+	t.Run("shrink then grow keeps append-only filter sound", func(t *testing.T) {
+		t.Parallel()
+
+		base := []string{"apple", "apricot", "banana", "grape", "pineapple"}
+		opt := defaultOption
+		opt.query = "ap"
+		f := initTestFinder(t, base, opt)
+
+		grown := append(append([]string(nil), base...), "apex", "apricotx", "application", "approach", "apartment")
+		f.updateItems(grown, allMatchedFor(grown))
+		f.filter()
+
+		preShrinkCount := len(grown)
+		shrunk := append([]string(nil), grown[:len(base)+1]...)
+		f.updateItems(shrunk, allMatchedFor(shrunk))
+
+		f.stateMu.RLock()
+		gotCount := f.itemCountAtLastFilter
+		f.stateMu.RUnlock()
+		if gotCount != len(shrunk) {
+			t.Fatalf("itemCountAtLastFilter = %d, want %d after shrink", gotCount, len(shrunk))
+		}
+
+		regrown := append(append([]string(nil), grown...), "appliance", "approval")
+		if len(regrown) <= preShrinkCount {
+			t.Fatalf("regrown len %d must exceed pre-shrink count %d", len(regrown), preShrinkCount)
+		}
+		f.updateItems(regrown, allMatchedFor(regrown))
+		f.filter()
+
+		got := snapshotMatched(f)
+		want := matching.FindAll("ap", regrown, matchOptsFrom(opt)...)
+		if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+			t.Fatalf("shrink-then-grow matched != FindAll (-want +got):\n%s", diff)
+		}
+	})
 }
 
 func TestFilter_itemGrowthMergeEqualsFullRescan(t *testing.T) {
@@ -602,7 +1061,7 @@ func TestFilter_querySuffixAppend(t *testing.T) {
 			got := snapshotMatched(f)
 			want := matching.FindAll(tc.to, tc.items, matchOptsFrom(opt)...)
 			if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
-				t.Fatalf("P1b matched != FindAll (-want +got):\n%s", diff)
+				t.Fatalf("query-suffix matched != FindAll (-want +got):\n%s", diff)
 			}
 			for _, m := range got {
 				if !priorSet[m.Idx] {
@@ -627,7 +1086,7 @@ func TestFilter_midEditFullRescan(t *testing.T) {
 		from        string
 		to          string
 		strategy    matchStrategy
-		mustDiverge bool // FindAllMatched must differ from FindAll - catches length-only P1b
+		mustDiverge bool // FindAllMatched must differ from FindAll - catches length-only query-suffix narrowing
 	}{
 		{name: "backspace", items: fuzzyItems, from: "app", to: "ap", mustDiverge: true},
 		{name: "delete at index", items: deleteItems, from: "apex", to: "apx", mustDiverge: true},
@@ -695,23 +1154,127 @@ func TestFilter_emptyToCharFullRescan(t *testing.T) {
 	}
 }
 
-func TestFilter_sameTickQueryAppendAndItemGrowth(t *testing.T) {
+func TestFilter_shrinkThenQueryAppend(t *testing.T) {
 	t.Parallel()
 
-	base := []string{"apple", "apricot", "banana"}
+	base := []string{"apple", "apricot", "banana", "grape", "pineapple", "apply"}
 	opt := defaultOption
 	opt.query = "ap"
 	f := initTestFinder(t, base, opt)
 
-	grown := []string{"apple", "apricot", "banana", "apply"}
-	f.updateItems(grown, allMatchedFor(grown))
+	shrunk := []string{"apple", "apricot", "banana", "apply"}
+	f.updateItems(shrunk, allMatchedFor(shrunk))
+
+	f.stateMu.RLock()
+	count := f.itemCountAtLastFilter
+	f.stateMu.RUnlock()
+	if count != len(shrunk) {
+		t.Fatalf("itemCountAtLastFilter = %d, want %d after shrink clamp", count, len(shrunk))
+	}
+
+	prior := snapshotMatched(f)
+	priorSet := idxSetOf(prior)
+
 	setInput(f, "app")
 	f.filter()
 
 	got := snapshotMatched(f)
-	want := matching.FindAll("app", grown, matchOptsFrom(opt)...)
+	want := matching.FindAll("app", shrunk, matchOptsFrom(opt)...)
 	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
-		t.Fatalf("same-tick append != FindAll (-want +got):\n%s", diff)
+		t.Fatalf("shrink then query-append != FindAll (-want +got):\n%s", diff)
+	}
+	for _, m := range got {
+		if !priorSet[m.Idx] {
+			t.Fatalf("idx %d not subset of prior %v", m.Idx, idxsOf(prior))
+		}
+	}
+}
+
+func TestFilter_sameTickQueryAppendAndItemGrowth(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		base     []string
+		grown    []string
+		from     string
+		to       string
+		strategy matchStrategy
+	}{
+		{
+			name:  "default ModeSmart",
+			base:  []string{"apple", "apricot", "banana"},
+			grown: []string{"apple", "apricot", "banana", "apply"},
+			from:  "ap",
+			to:    "app",
+		},
+		{
+			name:     "MatchExact",
+			base:     []string{"apple", "apricot", "banana"},
+			grown:    []string{"apple", "apricot", "banana", "apply"},
+			from:     "ap",
+			to:       "app",
+			strategy: MatchExact,
+		},
+		{
+			name:  "ModeSmart uppercase",
+			base:  []string{"Hello", "Helmet", "help"},
+			grown: []string{"Hello", "Helmet", "help", "Hellish"},
+			from:  "Hel",
+			to:    "Hell",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if !hasPrefixLonger(tc.to, tc.from) {
+				t.Fatalf("test shape broken - %q must be HasPrefix of %q and longer", tc.to, tc.from)
+			}
+			if len(tc.grown) <= len(tc.base) {
+				t.Fatalf("test shape broken - grown len %d must exceed base len %d", len(tc.grown), len(tc.base))
+			}
+
+			opt := defaultOption
+			opt.query = tc.from
+			opt.matchStrategy = tc.strategy
+			f := initTestFinder(t, tc.base, opt)
+			prior := snapshotMatched(f)
+			priorSet := idxSetOf(prior)
+			mopts := matchOptsFrom(opt)
+
+			narrowed := matching.FindAllMatched(tc.to, tc.grown, prior, mopts...)
+			suffix := matching.FindAllFrom(tc.to, tc.grown, len(tc.base), mopts...)
+			merged := matching.MergeMatched(narrowed, suffix)
+			want := matching.FindAll(tc.to, tc.grown, mopts...)
+			if cmp.Equal(narrowed, want, matchedCmpOpts()) {
+				t.Fatal("fixture weak - FindAllMatched equals FindAll so suffix hits missing")
+			}
+			if cmp.Equal(suffix, want, matchedCmpOpts()) {
+				t.Fatal("fixture weak - FindAllFrom equals FindAll so prefix hits missing")
+			}
+			if diff := cmp.Diff(want, merged, matchedCmpOpts()); diff != "" {
+				t.Fatalf("MergeMatched != FindAll (-want +got):\n%s", diff)
+			}
+
+			f.updateItems(tc.grown, allMatchedFor(tc.grown))
+			setInput(f, tc.to)
+			f.filter()
+
+			got := snapshotMatched(f)
+			if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
+				t.Fatalf("same-tick merge != FindAll (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(merged, got, matchedCmpOpts()); diff != "" {
+				t.Fatalf("same-tick merge != MergeMatched (-want +got):\n%s", diff)
+			}
+			for _, m := range narrowed {
+				if !priorSet[m.Idx] {
+					t.Fatalf("prefix-side idx %d not subset of prior %v", m.Idx, idxsOf(prior))
+				}
+			}
+		})
 	}
 }
 
@@ -796,7 +1359,7 @@ func TestSyncHotReloadItems(t *testing.T) {
 	}
 }
 
-func TestSyncHotReloadItems_growthFilterEqualsP1a(t *testing.T) {
+func TestSyncHotReloadItems_growthFilterEqualsFullRescan(t *testing.T) {
 	t.Parallel()
 
 	base := []string{"apple", "banana", "grape"}
@@ -822,7 +1385,7 @@ func TestSyncHotReloadItems_growthFilterEqualsP1a(t *testing.T) {
 	got := snapshotMatched(fInc)
 	want := snapshotMatched(fFull)
 	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
-		t.Fatalf("growth then filter != P1a full rescan (-want +got):\n%s", diff)
+		t.Fatalf("growth then filter != full rescan (-want +got):\n%s", diff)
 	}
 }
 
