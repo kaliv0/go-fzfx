@@ -212,9 +212,7 @@ func parseStyle(style tcell.Style) string {
 	bg := style.GetBackground()
 
 	switch {
-	case fg == 0: // Ignore.
-	case fg == color.Default:
-		params = append(params, "39")
+	case fg == color.Default: // Ignore.
 	case fg.IsRGB() || fg > color.XTerm255:
 		r, g, b := fg.RGB()
 		params = append(params, "38", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
@@ -224,9 +222,7 @@ func parseStyle(style tcell.Style) string {
 	}
 
 	switch {
-	case bg == 0: // Ignore.
-	case bg == color.Default:
-		params = append(params, "49")
+	case bg == color.Default: // Ignore.
 	case bg.IsRGB() || bg > color.XTerm255:
 		r, g, b := bg.RGB()
 		params = append(params, "48", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
