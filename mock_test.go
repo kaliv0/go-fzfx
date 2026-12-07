@@ -7,60 +7,57 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func Test_parseAttrV2(t *testing.T) {
+func Test_parseStyle(t *testing.T) {
 	cases := []struct {
-		name      string
-		fg        tcell.Color
-		bg        tcell.Color
-		attr      tcell.AttrMask
-		expected  string
-		willPanic bool
+		name     string
+		style    tcell.Style
+		expected string
 	}{
 		{
 			name:     "default colors ignored",
-			fg:       tcell.ColorDefault,
-			bg:       tcell.ColorDefault,
+			style:    tcell.StyleDefault,
 			expected: "\x1b[m",
 		},
 		{
 			name:     "green fg",
-			fg:       tcell.ColorGreen,
-			bg:       tcell.ColorDefault,
+			style:    tcell.StyleDefault.Foreground(tcell.ColorGreen),
 			expected: "\x1b[38;5;2m",
 		},
 		{
 			name:     "green bg",
-			fg:       tcell.ColorDefault,
-			bg:       tcell.ColorGreen,
+			style:    tcell.StyleDefault.Background(tcell.ColorGreen),
 			expected: "\x1b[48;5;2m",
 		},
 		{
 			name:     "bold then underline",
-			attr:     tcell.AttrBold | tcell.AttrUnderline,
+			style:    tcell.StyleDefault.Bold(true).Underline(true),
 			expected: "\x1b[1;4m",
 		},
 		{
 			name:     "reverse",
-			attr:     tcell.AttrReverse,
+			style:    tcell.StyleDefault.Reverse(true),
 			expected: "\x1b[7m",
 		},
 		{
-			name:      "AttrInvalid",
-			attr:      tcell.AttrInvalid,
-			willPanic: true,
+			name:     "palette index 42",
+			style:    tcell.StyleDefault.Foreground(tcell.PaletteColor(42)),
+			expected: "\x1b[38;5;42m",
+		},
+		{
+			name:     "rgb fg",
+			style:    tcell.StyleDefault.Foreground(tcell.NewRGBColor(1, 2, 3)),
+			expected: "\x1b[38;2;1;2;3m",
+		},
+		{
+			name:     "rgb bg",
+			style:    tcell.StyleDefault.Background(tcell.NewRGBColor(10, 20, 30)),
+			expected: "\x1b[48;2;10;20;30m",
 		},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if c.willPanic {
-				defer func() {
-					if err := recover(); err == nil {
-						t.Errorf("must panic")
-					}
-				}()
-			}
-			actual := parseAttrV2(c.fg, c.bg, c.attr)
+			actual := parseStyle(c.style)
 			if diff := cmp.Diff(c.expected, actual); diff != "" {
 				t.Errorf("diff found: \n%s\nexpected = %x, actual = %x", diff, c.expected, actual)
 			}

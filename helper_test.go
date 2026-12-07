@@ -13,13 +13,9 @@ func New() *finder {
 }
 
 func NewWithMockedTerminal() (*finder, *TerminalMock) {
-	eventsChan := make(chan tcell.Event, 64)
-
 	f := New()
-	f.termEventsChan = eventsChan
-
 	m := f.UseMockedTerminalV2()
-	go m.ChannelEvents(eventsChan, nil)
+	f.termEventsChan = m.EventQ()
 
 	w, h := 60, 10 // A normally value.
 	m.SetSize(w, h)
@@ -540,12 +536,10 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 
 			switch {
 			case c.keyRune != 0:
-				term.SetEventsV2(tcell.NewEventKey(tcell.KeyRune, c.keyRune, tcell.ModNone))
+				term.SetEventsV2(tcell.NewEventKey(tcell.KeyRune, string(c.keyRune), tcell.ModNone))
 			case c.resizeTo > 0:
 				term.SetSize(c.resizeTo, 10)
-				if err := term.PostEvent(tcell.NewEventResize(c.resizeTo, 10)); err != nil {
-					t.Fatalf("PostEvent: %v", err)
-				}
+				term.PushEvent(tcell.NewEventResize(c.resizeTo, 10))
 			default:
 				t.Fatal("case needs keyRune or resizeTo")
 			}

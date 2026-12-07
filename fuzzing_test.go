@@ -95,7 +95,7 @@ func TestFuzz(t *testing.T) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	for i := 0; i < r.Intn(*numCases)+10; i++ {
-		// number of events in tcell.SimulationScreen is limited 10
+		// Keep event preload small relative to EventQ capacity.
 		n := r.Intn(min(*numEvents, 10))
 		events := make([]tcell.Event, n)
 		for i := 0; i < n; i++ {

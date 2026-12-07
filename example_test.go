@@ -75,9 +75,9 @@ func ExampleTerminalMock() {
 	term := fzfx.UseMockedTerminalV2()
 	keys := "foo"
 	for _, r := range keys {
-		term.InjectKey(tcell.KeyRune, r, tcell.ModNone)
+		term.InjectKey(tcell.KeyRune, string(r), tcell.ModNone)
 	}
-	term.InjectKey(tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone)
+	term.InjectKey(tcell.KeyEsc, "", tcell.ModNone)
 
 	slice := []string{"foo", "bar", "baz"}
 	_, _ = fzfx.Find(slice, func(i int) string { return slice[i] })
