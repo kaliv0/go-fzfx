@@ -94,16 +94,11 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 		if err != nil {
 			return fmt.Errorf("failed to new screen: %w", err)
 		}
-		f.term = &termImpl{
-			screen: screen,
-		}
+		f.term = screen
 		if err := f.term.Init(); err != nil {
 			return fmt.Errorf("failed to initialize screen: %w", err)
 		}
-
-		eventsChan := make(chan tcell.Event)
-		go f.term.ChannelEvents(eventsChan, nil)
-		f.termEventsChan = eventsChan
+		f.termEventsChan = f.term.EventQ()
 	}
 
 	f.opt = &opt

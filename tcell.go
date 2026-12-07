@@ -4,12 +4,13 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
-type screen tcell.Screen
-
 type terminal interface {
-	screen
-}
-
-type termImpl struct {
-	screen
+	Init() error
+	Fini()
+	Clear()
+	SetContent(x int, y int, primary rune, combining []rune, style tcell.Style)
+	Show()
+	ShowCursor(x int, y int)
+	Size() (int, int)
+	EventQ() chan tcell.Event
 }
