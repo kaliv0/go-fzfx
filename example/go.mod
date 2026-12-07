@@ -5,9 +5,8 @@ go 1.27
 replace github.com/kaliv0/go-fzfx => ../
 
 require (
-	github.com/kaliv0/go-fzfx v0.6.0
-	github.com/mattn/go-isatty v0.0.16
-	github.com/spf13/pflag v1.0.5
+	github.com/kaliv0/go-fzfx v0.9.0
+	github.com/mattn/go-isatty v0.0.24
 )
 
 require (

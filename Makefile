@@ -1,55 +1,37 @@
-SHELL := /bin/bash
-
-export GOBIN := $(PWD)/_tools
-export PATH := $(GOBIN):$(PATH)
-export GO111MODULE := on
-
 GOLANGCI_VERSION ?= v2.15.0
 
-.PHONY: generate
-generate:
-	go generate ./...
+.PHONY: help tidy vet lint staticcheck build test test-race all
 
-.PHONY: tools
-tools: $(GOBIN)/gocredits
+help:
+	@echo "Targets:"
+	@echo "  tidy         go mod tidy"
+	@echo "  vet          go vet ./..."
+	@echo "  lint         golangci-lint via go run ($(GOLANGCI_VERSION))"
+	@echo "  staticcheck  staticcheck ./..."
+	@echo "  build        go build -v ./..."
+	@echo "  test         go test ./..."
+	@echo "  test-race    go test -race ./..."
+	@echo "  all          tidy, lint, build, test-race"
 
-# gocredits is required by make test / credits. goreleaser stays in tools.go
-# for module pinning but is not installed here (current pin does not build).
-$(GOBIN)/gocredits:
-	@mkdir -p $(GOBIN)
-	@cd tools && go install github.com/Songmu/gocredits/cmd/gocredits
-
-.PHONY: build
-build:
-	go build ./...
-
-.PHONY: test
-test: format unit-test credits
-
-.PHONY: format
-format:
+tidy:
 	go mod tidy
 
-.PHONY: credits
-credits: $(GOBIN)/gocredits
-	gocredits -skip-missing . > CREDITS
-
-.PHONY: unit-test
-unit-test: lint
-	go test -race ./...
-
-.PHONY: vet
 vet:
 	go vet ./...
 
-.PHONY: lint
 lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION) run ./...
 
-.PHONY: coverage
-coverage:
-	DEBUG=true go test -coverpkg ./... -covermode=atomic -coverprofile=coverage.txt -race $(shell go list ./...)
+staticcheck:
+	go run honnef.co/go/tools/cmd/staticcheck@latest ./...
 
-.PHONY: coverage-web
-coverage-web: coverage
-	go tool cover -html=coverage.txt
+build:
+	go build -v ./...
+
+test:
+	go test ./...
+
+test-race:
+	go test -race ./...
+
+all: tidy lint build test-race

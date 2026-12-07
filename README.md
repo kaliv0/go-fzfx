@@ -1,147 +1,176 @@
+<p align="center">
+  <img src="assets/fzf.jpeg" alt="fzf" width="30%"/>
+</p>
+
 # go-fzfx
 
 [![PkgGoDev](https://pkg.go.dev/badge/github.com/kaliv0/go-fzfx)](https://pkg.go.dev/github.com/kaliv0/go-fzfx)
-[![GitHub Actions](https://github.com/kaliv0/go-fzfx/workflows/main/badge.svg)](https://github.com/kaliv0/go-fzfx/actions)
+[![GitHub Actions](https://github.com/kaliv0/go-fzfx/actions/workflows/build.yml/badge.svg)](https://github.com/kaliv0/go-fzfx/actions/workflows/build.yml)
 
-Fork of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder) used by [Homie](https://github.com/kaliv0/homie). The Go module path is `github.com/kaliv0/go-fzfx`; the import package name remains `fzfx`.
+`Fzfx` is a next iteration of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder). It is an fzf-like fuzzy finder packaged as a Go library, so a CLI can offer interactive picking without calling out to a separate binary.
 
 ```go
-import fzfx "github.com/kaliv0/go-fzfx"
+import "github.com/kaliv0/go-fzfx"
 ```
 
-`go-fzfx` is a Go library that provides fuzzy-finding with an fzf-like terminal user interface.
+<p align="center">
+  <img src="assets/demo.png" alt="demo" width="60%"/>
+</p>
 
-This fork adds:
+## Install
 
-- `WithOnFilter` — callback after each filter pass `(query, matchCount)`
-- `WithOnCursor` — callback after cursor keys `(query, cursorIndex, matchCount, moved)`; runs after unlock, skips typing; `moved` is false when stuck at a bound (overscroll)
-- `WithPromptPosition` — prompt/header/count at top or bottom
-- `WithPreviewWidthPercent` — preview pane width as a percent of the terminal
-- Always-on tiered ranking: exact > prefix > contiguous > fuzzy
-- `WithMatchStrategy` / `MatchExact` — contiguous substring matching that skips Smith-Waterman
-- `WithPreviewMaxLines` — shrink preview frame to N content rows, prompt-aligned (`<= 0` keeps full height)
-- `WithPreviewLineWrap` — soft-wrap long preview lines inside the pane (default stays truncate with `..`)
-- `WithBorderedLayout` — opt-in bare frames around the item list and prompt line
-- Incremental filter for append-only item growth and query-suffix append (internal; full rescan otherwise)
-
-See [PLAN.md](PLAN.md) for the full roadmap and design notes.
-
-![](https://user-images.githubusercontent.com/12953836/52424222-e1edc900-2b3c-11e9-8158-8e193844252a.png)
-
-## Installation
-``` bash
-$ go get github.com/kaliv0/go-fzfx
+```bash
+go get github.com/kaliv0/go-fzfx
 ```
 
-## Compatibility
+Runs on Linux and macOS through [tcell/v3](https://github.com/gdamore/tcell).
 
-Runtime depends on [tcell/v3](https://github.com/gdamore/tcell). Supported platforms are Linux and macOS. Windows is unsupported; `Find` / `FindMulti` return `ErrUnsupportedPlatform` on other OSes.
+## Quick start
 
-`Find`, `FindMulti`, and option APIs stay stable. The break is mock and testing helpers:
+Pass a slice and an `itemFunc` that turns an index into the string shown in the list. `Find` gives back one selected index. `FindMulti` gives back several: <Tab> toggles a row, <Enter> confirms.
 
-- `TerminalMock` no longer embeds tcell's `SimulationScreen`, so inherited `PostEvent`, `ChannelEvents`, and inherited `InjectKey` are gone.
-- Use `PushEvent` (replaces `PostEvent`), owned `InjectKey`, and `SetEventsV2` with v3 event constructors (`NewEventKey` string form).
-
-## Usage
-`go-fzfx` provides two functions, `Find` and `FindMulti`.
-`FindMulti` can select multiple lines. It is similar to `fzf -m`.
-
-This is [an example](https://github.com/kaliv0/go-fzfx/blob/main/example/track/main.go) of `FindMulti`.
-
-``` go
+```go
 type Track struct {
-    Name      string
-    AlbumName string
-    Artist    string
+    Name, Album, Artist string
 }
 
-var tracks = []Track{
+tracks := []Track{
     {"foo", "album1", "artist1"},
     {"bar", "album1", "artist1"},
-    {"foo", "album2", "artist1"},
     {"baz", "album2", "artist2"},
-    {"baz", "album3", "artist2"},
 }
 
-func main() {
-    idx, err := fzfx.FindMulti(
-        tracks,
-        func(i int) string {
-            return tracks[i].Name
-        },
-        fzfx.WithPreviewWindow(func(i, w, h int) string {
-            if i == -1 {
-                return ""
-            }
-            return fmt.Sprintf("Track: %s (%s)\nAlbum: %s",
-                tracks[i].Name,
-                tracks[i].Artist,
-                tracks[i].AlbumName)
-        }))
-    if err != nil {
-        log.Fatal(err)
-    }
-    fmt.Printf("selected: %v\n", idx)
+idx, err := fzfx.Find(tracks, func(i int) string {
+    return tracks[i].Name
+})
+if err != nil {
+    log.Fatal(err)
 }
+fmt.Println(tracks[idx])
 ```
 
-The execution result prints selected item's indexes.
+```go
+idxs, err := fzfx.FindMulti(tracks, func(i int) string {
+    return tracks[i].Name
+})
+```
 
-### Preselecting items
+Runnable demos can be found under [`example/track`](example/track) and [`example/hotreload`](example/hotreload).
 
-You can preselect items using the `WithPreselected` option. It works in both `Find` and `FindMulti`.
+## Preview window
 
-``` go
-// Single selection mode
-// The cursor will be positioned on the first item that matches the predicate
-idx, err := fzfx.Find(
-    tracks,
-    func(i int) string {
-        return tracks[i].Name
-    },
-    fzfx.WithPreselected(func(i int) bool {
-        return tracks[i].Name == "bar"
+A preview pane can show more detail for whatever the cursor is on. When there is no selection, `i` is `-1`. `width` and `height` are the terminal size in runes.
+
+```go
+fzfx.Find(tracks, func(i int) string { return tracks[i].Name },
+    fzfx.WithPreviewWindow(func(i, w, h int) string {
+        if i == -1 {
+            return ""
+        }
+        return fmt.Sprintf("Track: %s\nArtist: %s\nAlbum: %s",
+            tracks[i].Name, tracks[i].Artist, tracks[i].Album)
     }),
-)
-
-// Multi selection mode
-// All items that match the predicate will be selected initially
-idxs, err := fzfx.FindMulti(
-    tracks,
-    func(i int) string {
-        return tracks[i].Name
-    },
-    fzfx.WithPreselected(func(i int) bool {
-        return tracks[i].Artist == "artist2"
-    }),
+    fzfx.WithPreviewWidthPercent(45), // 1-99, default 50
+    fzfx.WithPreviewMaxLines(8),      // content rows when N is positive, full height otherwise
+    fzfx.WithPreviewLineWrap(),       // default truncates with ..
 )
 ```
 
-## Motivation
+## Matching
 
-The Motivation section below is inherited from upstream and continues that design rationale; `go-fzfx` did not originate the library.
+Matches are sorted in tiers: equality -> prefix -> contiguous substring -> fuzzy Smith-Waterman. Inside a tier the higher score comes first.
 
-Fuzzy-finder command-line tools such that
-[fzf](https://github.com/junegunn/fzf), [fzy](https://github.com/jhawthorn/fzy), or [skim](https://github.com/lotabout/skim)
-are very powerful to find out specified lines interactively.
-However, there are limits to deal with fuzzy-finder's features in several cases.
+| Option | Effect |
+|--------|--------|
+| `WithMode(ModeSmart)` | default: case-insensitive until an uppercase rune shows up |
+| `WithMode(ModeCaseSensitive)` or `ModeCaseInsensitive` | fixed case rules |
+| `WithMatchStrategy(MatchFuzzy)` | default: gappy subsequence matches are fine |
+| `WithMatchStrategy(MatchExact)` | contiguous substring only, no fuzzy scoring |
 
-First, it is hard to distinguish between two or more entities that have the same text.
-In the example of ktr0731/itunes-cli, it is possible to conflict tracks such that same track names, but different artists.
-To avoid such conflicts, we have to display the artist names with each track name.
-It seems like the problem has been solved, but it still has the problem.
-It is possible to conflict in case of same track names, same artists, but other albums, which each track belongs to.
-This problem is difficult to solve because pipes and filters are row-based mechanisms, there are no ways to hold references that point list entities.
+```go
+fzfx.Find(tracks, func(i int) string { return tracks[i].Name },
+    fzfx.WithMatchStrategy(fzfx.MatchExact),
+    fzfx.WithMode(fzfx.ModeCaseInsensitive),
+)
+```
 
-The second issue occurs in the case of incorporating a fuzzy-finder as one of the main features in a command-line tool such that [enhancd](https://github.com/b4b4r07/enhancd) or [itunes-cli](https://github.com/ktr0731/itunes-cli).
-Usually, these tools require that it has been installed one fuzzy-finder as a precondition.
-In addition, to deal with the fuzzy-finder, an environment variable configuration such that `export TOOL_NAME_FINDER=fzf` is required.
-It is a bother and complicated.
+## Layout
 
-`go-fzfx` resolves above issues.
-Dealing with the first issue, `go-fzfx` provides the preview-window feature (See an example in [Usage](#usage)).
-Also, by using `go-fzfx`, built tools don't require any fuzzy-finders.
+```go
+fzfx.Find(tracks, func(i int) string { return tracks[i].Name },
+    fzfx.WithHeader("pick a track"),
+    fzfx.WithPromptString("♪ "),
+    fzfx.WithPromptPosition(fzfx.PromptPositionTop), // or PromptPositionBottom
+    fzfx.WithCursorPosition(fzfx.CursorPositionBottom),
+    fzfx.WithBorderedLayout(), // frames around list and prompt
+)
+```
 
-## See Also
-- [Fuzzy-finder as a Go library](https://medium.com/@ktr0731/fuzzy-finder-as-a-go-library-590b7458200f)
-- [(Japanese) fzf ライクな fuzzy-finder を提供する Go ライブラリを書いた](https://syfm.hatenablog.com/entry/2019/02/09/120000)
+## Initial state
+
+```go
+// Find: cursor lands on the first match of the predicate.
+// FindMulti: every match starts checked.
+fzfx.WithPreselected(func(i int) bool { return tracks[i].Name == "bar" })
+
+fzfx.WithQuery("fo")     // text already in the prompt
+fzfx.WithSelectOne()     // returns right away when exactly one item matches
+fzfx.WithContext(ctx)    // parent can cancel and close the finder
+```
+
+## Hot reload
+
+For a list that grows while the UI is open, pass a pointer to the slice plus an `RLocker`. Appends show up live. Shrinks trigger a rebuild. Same-length in-place edits are ignored. The finder already holds the lock across the snapshot, so `itemFunc` should not lock again. If there is a preview, the RLock belongs only inside that callback.
+
+```go
+var (
+    items []string
+    mu    sync.RWMutex
+)
+
+go func() {
+    // append under mu.Lock()
+}()
+
+fzfx.FindMulti(&items, func(i int) string { return items[i] },
+    fzfx.WithHotReloadLock(mu.RLocker()),
+)
+```
+
+## Callbacks
+
+These run after unlock on the filter or event goroutine. They should stay light and avoid IO, finder re-entry, and finder locks. A non-blocking send on a buffered channel is okay.
+
+```go
+fzfx.WithOnFilter(func(query string, matchCount int) { /* after each filter */ })
+
+fzfx.WithOnCursor(func(query string, cursorIndex, matchCount int, moved bool) {
+    // after arrow, page, or Tab moved is false at the bounds, including overscroll
+})
+```
+
+## Options cheat sheet
+
+| Option | Purpose |
+|--------|---------|
+| `WithPreviewWindow` | side pane for the current item |
+| `WithPreviewWidthPercent` | preview width percent, default 50 |
+| `WithPreviewMaxLines` | caps preview content rows |
+| `WithPreviewLineWrap` | soft-wraps preview lines |
+| `WithBorderedLayout` | frames around list and prompt |
+| `WithPromptPosition` | prompt, header, and count at top or bottom |
+| `WithCursorPosition` | initial matched cursor, near or far from the prompt |
+| `WithPromptString` or `WithHeader` | prompt text and header line |
+| `WithMode` or `WithMatchStrategy` | case mode and fuzzy vs exact |
+| `WithPreselected`, `WithQuery`, or `WithSelectOne` | starting selection, query, or auto-pick |
+| `WithHotReloadLock` | live slice growth |
+| `WithOnFilter` or `WithOnCursor` | post-filter and post-cursor hooks |
+| `WithContext` | parent cancellation |
+
+## See also
+
+For a full app built on `fzfx`, see [Homie](https://github.com/kaliv0/homie).
+
+<p align="center">
+  <img src="assets/sherlock.jpeg" alt="Sherlock" width="30%"/>
+</p>

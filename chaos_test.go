@@ -1,5 +1,4 @@
-//go:build fuzz
-// +build fuzz
+//go:build chaos
 
 package fzfx_test
 
@@ -61,7 +60,7 @@ var (
 )
 
 var (
-	out       = flag.String("fuzzout", "fuzz.out", "fuzzing error cases")
+	out       = flag.String("chaosout", "chaos.out", "chaos error cases")
 	hotReload = flag.Bool("hotreload", false, "enable hot-reloading")
 	numCases  = flag.Int("numCases", 30, "number of test cases")
 	numEvents = flag.Int("numEvents", 10, "number of events")
@@ -79,15 +78,15 @@ func randString(r *rand.Rand, maxRunes int) string {
 	return string(b)
 }
 
-// TestFuzz executes fuzzing tests.
+// TestChaos runs randomized key-event stress cases against the mocked finder.
 //
 // Example:
 //
-//	go test -tags fuzz -run TestFuzz -numCases 10 -numEvents 10
-func TestFuzz(t *testing.T) {
+//	go test -tags chaos -run '^TestChaos$' -numCases 10 -numEvents 10 .
+func TestChaos(t *testing.T) {
 	f, err := os.Create(*out)
 	if err != nil {
-		t.Fatalf("failed to create a fuzzing output file: %s", err)
+		t.Fatalf("failed to create a chaos output file: %s", err)
 	}
 	defer f.Close()
 
