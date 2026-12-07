@@ -4,39 +4,96 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 	"github.com/mattn/go-runewidth"
 )
-
-type simScreen tcell.SimulationScreen
 
 // TerminalMock is a mocked terminal for testing.
 // Most users should use it by calling UseMockedTerminal.
 type TerminalMock struct {
-	simScreen
-
-	resultMu sync.RWMutex
+	buf      tcell.CellBuffer
+	events   chan tcell.Event
+	cx, cy   int
+	resultMu sync.Mutex
 }
+
+var _ terminal = (*TerminalMock)(nil)
 
 // SetSize changes the pseudo-size of the window.
 // Overlapping cells are kept. The cursor position is reset.
 func (m *TerminalMock) SetSize(w, h int) {
-	m.simScreen.SetSize(w, h)
+	m.buf.Resize(w, h)
+	m.cx, m.cy = -1, -1
+}
+
+// Init resizes the buffer to the default 80x25 simulation size.
+func (m *TerminalMock) Init() error {
+	m.buf.Resize(80, 25)
+	m.buf.Fill(' ', tcell.StyleDefault)
+	m.cx, m.cy = -1, -1
+	return nil
+}
+
+// Fini leaves the buffer available for GetResult.
+func (m *TerminalMock) Fini() {}
+
+// Clear fills the buffer with spaces.
+func (m *TerminalMock) Clear() {
+	m.buf.Fill(' ', tcell.StyleDefault)
+}
+
+// Put writes a cell via CellBuffer.Put.
+func (m *TerminalMock) Put(x, y int, str string, style tcell.Style) (string, int) {
+	return m.buf.Put(x, y, str, style)
+}
+
+// Show is a no-op for the in-memory mock.
+func (m *TerminalMock) Show() {}
+
+// ShowCursor stores the cursor coordinates for GetResult.
+func (m *TerminalMock) ShowCursor(x, y int) {
+	m.cx, m.cy = x, y
+}
+
+// Size returns the buffer dimensions.
+func (m *TerminalMock) Size() (int, int) {
+	return m.buf.Size()
+}
+
+// EventQ returns the mock event channel.
+func (m *TerminalMock) EventQ() chan tcell.Event {
+	return m.events
+}
+
+// PushEvent sends an event onto EventQ without blocking.
+// Drops the event when the channel is full.
+func (m *TerminalMock) PushEvent(ev tcell.Event) {
+	select {
+	case m.events <- ev:
+	default:
+	}
+}
+
+// InjectKey constructs a key event and pushes it onto EventQ without blocking.
+func (m *TerminalMock) InjectKey(k tcell.Key, str string, mod tcell.ModMask) {
+	m.PushEvent(tcell.NewEventKey(k, str, mod))
 }
 
 // SetEventsV2 injects events into the mocked terminal.
 // The escape key event must be last.
+// Key events are pushed onto EventQ. Resize events only call SetSize.
 func (m *TerminalMock) SetEventsV2(events ...tcell.Event) {
 	for _, event := range events {
-		switch event := event.(type) {
+		switch e := event.(type) {
 		case *tcell.EventKey:
-			ek := event
-			m.simScreen.InjectKey(ek.Key(), ek.Rune(), ek.Modifiers())
+			m.PushEvent(e)
 		case *tcell.EventResize:
-			er := event
-			w, h := er.Size()
-			m.simScreen.SetSize(w, h)
+			w, h := e.Size()
+			m.SetSize(w, h)
+		default:
 		}
 	}
 }
@@ -46,53 +103,51 @@ func (m *TerminalMock) SetEventsV2(events ...tcell.Event) {
 func (m *TerminalMock) GetResult() string {
 	var s strings.Builder
 
-	// set cursor for snapshot test
-	setCursor := func() {
-		cursorX, cursorY, _ := m.simScreen.GetCursor()
-		mainc, _, _, _ := m.simScreen.GetContent(cursorX, cursorY)
-		if mainc == ' ' {
-			m.simScreen.SetContent(cursorX, cursorY, '\u2588', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorDefault))
+	m.resultMu.Lock()
+	defer m.resultMu.Unlock()
+
+	width, height := m.buf.Size()
+	if m.cx >= 0 && m.cy >= 0 && m.cx < width && m.cy < height {
+		str, _, _ := m.buf.Get(m.cx, m.cy)
+		if str == " " || str == "" {
+			m.buf.Put(m.cx, m.cy, "\u2588", tcell.StyleDefault.Foreground(color.White).Background(color.Default))
 		} else {
-			m.simScreen.SetContent(cursorX, cursorY, mainc, nil, tcell.StyleDefault.Background(tcell.ColorWhite))
+			r, _ := utf8.DecodeRuneInString(str)
+			m.buf.Put(m.cx, m.cy, string(r), tcell.StyleDefault.Background(color.White))
 		}
-		m.simScreen.Show()
 	}
 
-	setCursor()
-
-	m.resultMu.Lock()
-
-	cells, width, height := m.simScreen.GetContents()
-
 	for h := range height {
-		prevFg, prevBg := tcell.ColorDefault, tcell.ColorDefault
+		prevFg, prevBg := color.Default, color.Default
 
-		for w := 0; w < width; w++ {
-			cell := cells[h*width+w]
-			fg, bg, attr := cell.Style.Decompose()
+		// C-style loop: wide cells advance w by cell width (range-int cannot skip).
+		for w := 0; w < width; {
+			str, style, cellWidth := m.buf.Get(w, h)
+			fg := style.GetForeground()
+			bg := style.GetBackground()
 			if fg != prevFg || bg != prevBg {
 				prevFg, prevBg = fg, bg
 
 				s.WriteString("\x1b\x5b\x6d") // Reset previous color.
-				v := parseAttrV2(fg, bg, attr)
-				s.WriteString(v)
+				s.WriteString(parseStyle(style))
 			}
 
-			if len(cell.Runes) == 0 {
-				s.WriteString(" ")
-				continue
+			s.WriteString(str)
+
+			skip := cellWidth
+			if r, _ := utf8.DecodeRuneInString(str); r != utf8.RuneError {
+				if rw := runewidth.RuneWidth(r); rw > skip {
+					skip = rw
+				}
 			}
-			s.WriteString(string(cell.Runes))
-			rw := runewidth.RuneWidth(cell.Runes[0])
-			if rw != 0 {
-				w += rw - 1
+			if skip < 1 {
+				skip = 1
 			}
+			w += skip
 		}
 		s.WriteString("\n")
 	}
 	s.WriteString("\x1b\x5b\x6d") // Reset previous color.
-
-	m.resultMu.Unlock()
 
 	return s.String()
 }
@@ -115,78 +170,68 @@ func (f *finder) UseMockedTerminal() *TerminalMock {
 }
 
 func (f *finder) UseMockedTerminalV2() *TerminalMock {
-	screen := tcell.NewSimulationScreen("UTF-8")
-	if err := screen.Init(); err != nil {
-		panic(err)
-	}
 	m := &TerminalMock{
-		simScreen: screen,
+		events: make(chan tcell.Event, 64),
+		cx:     -1,
+		cy:     -1,
+	}
+	if err := m.Init(); err != nil {
+		panic(err)
 	}
 	f.term = m
 	f.syncUI = true
 	return m
 }
 
-// Fini leaves the simulation screen available for GetResult.
-func (m *TerminalMock) Fini() {}
-
-// parseAttrV2 parses color and attribute for testing.
-func parseAttrV2(fg, bg tcell.Color, attr tcell.AttrMask) string {
-	if attr == tcell.AttrInvalid {
-		panic("invalid attribute")
-	}
-
+// parseStyle converts a Style into an ANSI SGR sequence for snapshots.
+func parseStyle(style tcell.Style) string {
 	var params []string
-	if attr&tcell.AttrBold == tcell.AttrBold {
+	if style.HasBold() {
 		params = append(params, "1")
-		attr ^= tcell.AttrBold
 	}
-	if attr&tcell.AttrBlink == tcell.AttrBlink {
+	if style.HasBlink() {
 		params = append(params, "5")
-		attr ^= tcell.AttrBlink
 	}
-	if attr&tcell.AttrReverse == tcell.AttrReverse {
+	if style.HasReverse() {
 		params = append(params, "7")
-		attr ^= tcell.AttrReverse
 	}
-	if attr&tcell.AttrUnderline == tcell.AttrUnderline {
+	if style.HasUnderline() {
 		params = append(params, "4")
-		attr ^= tcell.AttrUnderline
 	}
-	if attr&tcell.AttrDim == tcell.AttrDim {
+	if style.HasDim() {
 		params = append(params, "2")
-		attr ^= tcell.AttrDim
 	}
-	if attr&tcell.AttrItalic == tcell.AttrItalic {
+	if style.HasItalic() {
 		params = append(params, "3")
-		attr ^= tcell.AttrItalic
 	}
-	if attr&tcell.AttrStrikeThrough == tcell.AttrStrikeThrough {
+	if style.HasStrikeThrough() {
 		params = append(params, "9")
-		attr ^= tcell.AttrStrikeThrough
 	}
+
+	fg := style.GetForeground()
+	bg := style.GetBackground()
 
 	switch {
 	case fg == 0: // Ignore.
-	case fg == tcell.ColorDefault:
+	case fg == color.Default:
 		params = append(params, "39")
-	case fg&tcell.ColorIsRGB != 0 || fg > tcell.Color255:
+	case fg.IsRGB() || fg > color.XTerm255:
 		r, g, b := fg.RGB()
 		params = append(params, "38", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
-		// Cast to int - Color.String in tcell v2.13+ is not a palette index.
-		params = append(params, "38", "5", fmt.Sprint(int(fg-tcell.ColorValid)))
+		// Cast to int - Color.String is not a palette index.
+		params = append(params, "38", "5", fmt.Sprint(int(fg-color.IsValid)))
 	}
 
 	switch {
 	case bg == 0: // Ignore.
-	case bg == tcell.ColorDefault:
+	case bg == color.Default:
 		params = append(params, "49")
-	case bg&tcell.ColorIsRGB != 0 || bg > tcell.Color255:
+	case bg.IsRGB() || bg > color.XTerm255:
 		r, g, b := bg.RGB()
 		params = append(params, "48", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
-		params = append(params, "48", "5", fmt.Sprint(int(bg-tcell.ColorValid)))
+		params = append(params, "48", "5", fmt.Sprint(int(bg-color.IsValid)))
 	}
 
 	return fmt.Sprintf("\x1b[%sm", strings.Join(params, ";"))

@@ -4,6 +4,8 @@ export GOBIN := $(PWD)/_tools
 export PATH := $(GOBIN):$(PATH)
 export GO111MODULE := on
 
+GOLANGCI_VERSION ?= v2.15.0
+
 .PHONY: generate
 generate:
 	go generate ./...
@@ -36,9 +38,13 @@ credits: $(GOBIN)/gocredits
 unit-test: lint
 	go test -race ./...
 
+.PHONY: vet
+vet:
+	go vet ./...
+
 .PHONY: lint
 lint:
-	go vet ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION) run ./...
 
 .PHONY: coverage
 coverage:

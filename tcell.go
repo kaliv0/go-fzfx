@@ -1,15 +1,16 @@
 package fzfx
 
 import (
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
-type screen tcell.Screen
-
 type terminal interface {
-	screen
-}
-
-type termImpl struct {
-	screen
+	Init() error
+	Fini()
+	Clear()
+	Put(x int, y int, str string, style tcell.Style) (string, int)
+	Show()
+	ShowCursor(x int, y int)
+	Size() (int, int)
+	EventQ() chan tcell.Event
 }

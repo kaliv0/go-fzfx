@@ -7,12 +7,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/kaliv0/go-fzfx"
@@ -68,9 +67,6 @@ func assertWithGolden(t *testing.T, f func(t *testing.T) string) {
 		t.Fatalf("failed to load a golden file: %s", err)
 	}
 	expected := string(b)
-	if runtime.GOOS == "windows" {
-		expected = strings.ReplaceAll(expected, "\r\n", "\n")
-	}
 
 	if diff := cmp.Diff(expected, actual); diff != "" {
 		t.Errorf("wrong result: \n%s", diff)
@@ -146,11 +142,11 @@ func TestFind(t *testing.T) {
 				{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone},
 			}...)...),
 		},
-		"backspace empty": {events: keys(input{tcell.KeyBackspace2, rune(tcell.KeyBackspace2), tcell.ModNone})},
+		"backspace empty": {events: keys(input{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone})},
 		"backspace2": {
 			events: append(runes("オレンジ"), keys([]input{
-				{tcell.KeyBackspace2, rune(tcell.KeyBackspace2), tcell.ModNone},
-				{tcell.KeyBackspace2, rune(tcell.KeyBackspace2), tcell.ModNone},
+				{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone},
+				{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone},
 			}...)...),
 		},
 		"arrow left backspace": {
@@ -1049,7 +1045,11 @@ func ch(r rune) tcell.Event {
 }
 
 func key(input input) tcell.Event {
-	return tcell.NewEventKey(input.key, input.ch, input.mod)
+	str := ""
+	if input.key == tcell.KeyRune {
+		str = string(input.ch)
+	}
+	return tcell.NewEventKey(input.key, str, input.mod)
 }
 
 func keys(inputs ...input) []tcell.Event {

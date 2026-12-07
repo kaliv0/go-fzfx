@@ -197,8 +197,7 @@ func (sc *foldScratch) asciiLower(s string) []byte {
 // scanASCII reports whether s is all ASCII and whether it contains A-Z.
 // Non-ASCII bytes make ascii false and leave hasUpper unset.
 func scanASCII(s string) (ascii, hasUpper bool) {
-	ascii = true
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		if c >= 0x80 {
 			return false, false

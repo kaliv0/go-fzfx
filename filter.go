@@ -203,6 +203,7 @@ func (f *finder) filter() {
 		f.state.y = len(f.state.matched) - 1
 	case f.state.y >= len(f.state.matched):
 		f.state.y = len(f.state.matched) - 1
+	default:
 	}
 
 	// Honor toward-end overscroll once hot-reload append grows the match list.

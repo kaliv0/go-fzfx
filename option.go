@@ -168,6 +168,7 @@ func WithCursorPosition(position cursorPosition) Option {
 			o.beginAtTop = true
 		case CursorPositionBottom:
 			o.beginAtTop = false
+		default:
 		}
 	}
 }

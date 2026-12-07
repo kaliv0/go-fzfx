@@ -9,12 +9,13 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 
 	"github.com/kaliv0/go-fzfx"
 )
@@ -34,30 +35,28 @@ var (
 		tcell.KeyCtrlP,
 		tcell.KeyCtrlU,
 		tcell.KeyCtrlW,
-		tcell.KeyBackspace2,
 		tcell.KeyUp,
 		tcell.KeyDown,
 		tcell.KeyLeft,
 		tcell.KeyRight,
 	}
 	keyMap = map[tcell.Key]string{
-		tcell.KeyCtrlA:      "A",
-		tcell.KeyCtrlB:      "B",
-		tcell.KeyCtrlE:      "E",
-		tcell.KeyCtrlF:      "F",
-		tcell.KeyBackspace:  "backspace",
-		tcell.KeyTab:        "tab",
-		tcell.KeyCtrlJ:      "J",
-		tcell.KeyCtrlK:      "K",
-		tcell.KeyCtrlN:      "N",
-		tcell.KeyCtrlP:      "P",
-		tcell.KeyCtrlU:      "U",
-		tcell.KeyCtrlW:      "W",
-		tcell.KeyBackspace2: "backspace2",
-		tcell.KeyUp:         "up",
-		tcell.KeyDown:       "down",
-		tcell.KeyLeft:       "left",
-		tcell.KeyRight:      "right",
+		tcell.KeyCtrlA:     "A",
+		tcell.KeyCtrlB:     "B",
+		tcell.KeyCtrlE:     "E",
+		tcell.KeyCtrlF:     "F",
+		tcell.KeyBackspace: "backspace",
+		tcell.KeyTab:       "tab",
+		tcell.KeyCtrlJ:     "J",
+		tcell.KeyCtrlK:     "K",
+		tcell.KeyCtrlN:     "N",
+		tcell.KeyCtrlP:     "P",
+		tcell.KeyCtrlU:     "U",
+		tcell.KeyCtrlW:     "W",
+		tcell.KeyUp:        "up",
+		tcell.KeyDown:      "down",
+		tcell.KeyLeft:      "left",
+		tcell.KeyRight:     "right",
 	}
 )
 
@@ -94,11 +93,11 @@ func TestFuzz(t *testing.T) {
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-	for i := 0; i < r.Intn(*numCases)+10; i++ {
-		// number of events in tcell.SimulationScreen is limited 10
+	for i := range r.Intn(*numCases) + 10 {
+		// Keep event preload small relative to EventQ capacity.
 		n := r.Intn(min(*numEvents, 10))
 		events := make([]tcell.Event, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if r.Intn(10) > 3 {
 				events[i] = ch(letters[r.Intn(len(letters)-1)])
 			} else {
@@ -109,10 +108,11 @@ func TestFuzz(t *testing.T) {
 
 		var name string
 		for _, e := range events {
-			if e.(*tcell.EventKey).Rune() != 0 {
-				name += string(e.(*tcell.EventKey).Rune())
+			ek := e.(*tcell.EventKey)
+			if s := ek.Str(); s != "" {
+				name += s
 			} else {
-				name += "[" + keyMap[e.(*tcell.EventKey).Key()] + "]"
+				name += "[" + keyMap[ek.Key()] + "]"
 			}
 		}
 		if !utf8.ValidString(name) {
@@ -128,7 +128,8 @@ func TestFuzz(t *testing.T) {
 			}()
 
 			var mu sync.RWMutex
-			tracks := tracks
+			// Per-case copy so hot-reload appends do not mutate the package fixture.
+			items := slices.Clone(tracks)
 
 			finder, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
@@ -145,7 +146,7 @@ func TestFuzz(t *testing.T) {
 				fzfx.WithHeader(header),
 			}
 			if *hotReload {
-				iface = &tracks
+				iface = &items
 				opts = append(opts, fzfx.WithHotReloadLock(mu.RLocker()))
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -161,13 +162,13 @@ func TestFuzz(t *testing.T) {
 								Album:  randString(r, 24),
 							}
 							mu.Lock()
-							tracks = append(tracks, &t)
+							items = append(items, &t)
 							mu.Unlock()
 						}
 					}
 				}()
 			} else {
-				iface = tracks
+				iface = items
 			}
 
 			_, err := finder.Find(

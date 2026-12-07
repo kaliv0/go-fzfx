@@ -5,7 +5,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
+	tcolor "github.com/gdamore/tcell/v3/color"
 	"github.com/ktr0731/go-ansisgr"
 	"github.com/mattn/go-runewidth"
 )
@@ -60,22 +61,22 @@ func (f *finder) _draw() {
 
 	for _, r := range f.opt.promptString {
 		style := tcell.StyleDefault.
-			Foreground(tcell.ColorBlue).
-			Background(tcell.ColorDefault)
+			Foreground(tcolor.Blue).
+			Background(tcolor.Default)
 
-		f.term.SetContent(promptContentLeft+promptLinePad, lay.promptY, r, nil, style)
+		f.term.Put(promptContentLeft+promptLinePad, lay.promptY, string(r), style)
 		promptLinePad++
 	}
 	var r rune
 	var w int
 	for _, r = range f.state.input {
 		style := tcell.StyleDefault.
-			Foreground(tcell.ColorDefault).
-			Background(tcell.ColorDefault).
+			Foreground(tcolor.Default).
+			Background(tcolor.Default).
 			Bold(true)
 
 		// Add a space between the prompt marker and runes.
-		f.term.SetContent(promptContentLeft+promptLinePad+w, lay.promptY, r, nil, style)
+		f.term.Put(promptContentLeft+promptLinePad+w, lay.promptY, string(r), style)
 		w += runewidth.RuneWidth(r)
 	}
 	f.term.ShowCursor(promptContentLeft+promptLinePad+f.state.cursorX, lay.promptY)
@@ -85,9 +86,9 @@ func (f *finder) _draw() {
 		w = 0
 		for _, r := range runewidth.Truncate(f.opt.header, maxWidth-2, "..") {
 			style := tcell.StyleDefault.
-				Foreground(tcell.ColorGreen).
-				Background(tcell.ColorDefault)
-			f.term.SetContent(2+w, lay.headerY, r, nil, style)
+				Foreground(tcolor.Green).
+				Background(tcolor.Default)
+			f.term.Put(2+w, lay.headerY, string(r), style)
 			w += runewidth.RuneWidth(r)
 		}
 	}
@@ -96,10 +97,10 @@ func (f *finder) _draw() {
 	if !bordered && lay.countY >= 0 && lay.countY < height {
 		for i, r := range countLabel {
 			style := tcell.StyleDefault.
-				Foreground(tcell.ColorYellow).
-				Background(tcell.ColorDefault)
+				Foreground(tcolor.Yellow).
+				Background(tcolor.Default)
 
-			f.term.SetContent(2+i, lay.countY, r, nil, style)
+			f.term.Put(2+i, lay.countY, string(r), style)
 		}
 	}
 
@@ -120,20 +121,20 @@ func (f *finder) _draw() {
 		}
 		if i == f.state.cursorY {
 			style := tcell.StyleDefault.
-				Foreground(tcell.ColorRed).
-				Background(tcell.ColorBlack)
+				Foreground(tcolor.Red).
+				Background(tcolor.Black)
 
-			f.term.SetContent(itemContentLeft, row, '>', nil, style)
-			f.term.SetContent(itemContentLeft+1, row, ' ', nil, style)
+			f.term.Put(itemContentLeft, row, ">", style)
+			f.term.Put(itemContentLeft+1, row, " ", style)
 		}
 
 		if f.opt.multi {
 			if _, ok := f.state.selection[m.Idx]; ok {
 				style := tcell.StyleDefault.
-					Foreground(tcell.ColorRed).
-					Background(tcell.ColorBlack)
+					Foreground(tcolor.Red).
+					Background(tcolor.Black)
 
-				f.term.SetContent(itemContentLeft+1, row, '>', nil, style)
+				f.term.Put(itemContentLeft+1, row, ">", style)
 			}
 		}
 
@@ -141,17 +142,17 @@ func (f *finder) _draw() {
 		w := itemContentLeft + 2
 		for j, r := range []rune(f.state.items[m.Idx]) {
 			style := tcell.StyleDefault.
-				Foreground(tcell.ColorDefault).
-				Background(tcell.ColorDefault)
+				Foreground(tcolor.Default).
+				Background(tcolor.Default)
 			// Highlight selected strings.
 			hasHighlighted := false
 			if posIdx < len(f.state.input) {
 				from, to := m.Pos[0], m.Pos[1]
-				if !(from == -1 && to == -1) && (from <= j && j <= to) {
+				if (from != -1 || to != -1) && (from <= j && j <= to) {
 					if unicode.ToLower(f.state.input[posIdx]) == unicode.ToLower(r) {
 						style = tcell.StyleDefault.
-							Foreground(tcell.ColorGreen).
-							Background(tcell.ColorDefault)
+							Foreground(tcolor.Green).
+							Background(tcolor.Default)
 						hasHighlighted = true
 						posIdx++
 					}
@@ -160,25 +161,25 @@ func (f *finder) _draw() {
 			if i == f.state.cursorY {
 				if hasHighlighted {
 					style = tcell.StyleDefault.
-						Foreground(tcell.ColorDarkCyan).
+						Foreground(tcolor.DarkCyan).
 						Bold(true).
-						Background(tcell.ColorBlack)
+						Background(tcolor.Black)
 				} else {
 					style = tcell.StyleDefault.
-						Foreground(tcell.ColorYellow).
+						Foreground(tcolor.Yellow).
 						Bold(true).
-						Background(tcell.ColorBlack)
+						Background(tcolor.Black)
 				}
 			}
 
 			rw := runewidth.RuneWidth(r)
 			// Shorten item cells.
 			if w+rw+2 > itemLimit {
-				f.term.SetContent(w, row, '.', nil, style)
-				f.term.SetContent(w+1, row, '.', nil, style)
+				f.term.Put(w, row, ".", style)
+				f.term.Put(w+1, row, ".", style)
 				break
 			} else {
-				f.term.SetContent(w, row, r, nil, style)
+				f.term.Put(w, row, string(r), style)
 				w += rw
 			}
 		}
@@ -220,10 +221,10 @@ func drawCountLabel(term terminal, label string, x0, x1, y int) {
 	}
 	start := x0 + 1 + (inner-len(runes))/2
 	style := tcell.StyleDefault.
-		Foreground(tcell.ColorBlue).
-		Background(tcell.ColorDefault)
+		Foreground(tcolor.Blue).
+		Background(tcolor.Default)
 	for i, r := range runes {
-		term.SetContent(start+i, y, r, nil, style)
+		term.Put(start+i, y, string(r), style)
 	}
 }
 
@@ -233,8 +234,8 @@ func drawBoxEdges(term terminal, x0, y0, x1, y1 int) {
 		return
 	}
 	style := tcell.StyleDefault.
-		Foreground(tcell.ColorDefault).
-		Background(tcell.ColorDefault).
+		Foreground(tcolor.Default).
+		Background(tcolor.Default).
 		Dim(true)
 
 	for x := x0; x <= x1; x++ {
@@ -247,12 +248,12 @@ func drawBoxEdges(term terminal, x0, y0, x1, y1 int) {
 		default:
 			top, bot = '─', '─'
 		}
-		term.SetContent(x, y0, top, nil, style)
-		term.SetContent(x, y1, bot, nil, style)
+		term.Put(x, y0, string(top), style)
+		term.Put(x, y1, string(bot), style)
 	}
 	for y := y0 + 1; y < y1; y++ {
-		term.SetContent(x0, y, '│', nil, style)
-		term.SetContent(x1, y, '│', nil, style)
+		term.Put(x0, y, "│", style)
+		term.Put(x1, y, "│", style)
 	}
 }
 
@@ -315,10 +316,10 @@ func (f *finder) _drawPreview() {
 			// Spaces between left and right vertical lines.
 			case w == splitX+wvline, w == width-1-wvline:
 				style := tcell.StyleDefault.
-					Foreground(tcell.ColorDefault).
-					Background(tcell.ColorDefault)
+					Foreground(tcolor.Default).
+					Background(tcolor.Default)
 
-				f.term.SetContent(w, h, ' ', nil, style)
+				f.term.Put(w, h, " ", style)
 				w++
 			default: // Preview text
 				if donePreviewLine {
@@ -363,11 +364,11 @@ func (f *finder) _drawPreview() {
 					consumeIterator(iter, '\n')
 
 					style := tcell.StyleDefault.
-						Foreground(tcell.ColorDefault).
-						Background(tcell.ColorDefault)
+						Foreground(tcolor.Default).
+						Background(tcolor.Default)
 
-					f.term.SetContent(w, h, '.', nil, style)
-					f.term.SetContent(w+1, h, '.', nil, style)
+					f.term.Put(w, h, ".", style)
+					f.term.Put(w+1, h, ".", style)
 
 					w += 2
 					continue
@@ -377,23 +378,25 @@ func (f *finder) _drawPreview() {
 				if color, ok := rstyle.Foreground(); ok {
 					switch color.Mode() {
 					case ansisgr.Mode16:
-						style = style.Foreground(tcell.PaletteColor(color.Value() - 30))
+						style = style.Foreground(tcolor.PaletteColor(color.Value() - 30))
 					case ansisgr.Mode256:
-						style = style.Foreground(tcell.PaletteColor(color.Value()))
+						style = style.Foreground(tcolor.PaletteColor(color.Value()))
 					case ansisgr.ModeRGB:
 						r, g, b := color.RGB()
-						style = style.Foreground(tcell.NewRGBColor(int32(r), int32(g), int32(b)))
+						style = style.Foreground(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
+					default:
 					}
 				}
 				if color, valid := rstyle.Background(); valid {
 					switch color.Mode() {
 					case ansisgr.Mode16:
-						style = style.Background(tcell.PaletteColor(color.Value() - 40))
+						style = style.Background(tcolor.PaletteColor(color.Value() - 40))
 					case ansisgr.Mode256:
-						style = style.Background(tcell.PaletteColor(color.Value()))
+						style = style.Background(tcolor.PaletteColor(color.Value()))
 					case ansisgr.ModeRGB:
 						r, g, b := color.RGB()
-						style = style.Background(tcell.NewRGBColor(int32(r), int32(g), int32(b)))
+						style = style.Background(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
+					default:
 					}
 				}
 
@@ -405,7 +408,7 @@ func (f *finder) _drawPreview() {
 					Blink(rstyle.Blink()).
 					Reverse(rstyle.Reverse()).
 					StrikeThrough(rstyle.Strikethrough())
-				f.term.SetContent(w, h, r, nil, style)
+				f.term.Put(w, h, string(r), style)
 				w += rw
 			}
 		}
@@ -425,10 +428,10 @@ func (f *finder) draw(d time.Duration) {
 	f.drawTimer.Reset(d)
 }
 
-func consumeIterator(iter *ansisgr.Iterator, r rune) {
+func consumeIterator(iter *ansisgr.Iterator, stop rune) {
 	for {
 		r, _, ok := iter.Next()
-		if !ok || r == '\n' {
+		if !ok || r == stop {
 			return
 		}
 	}
