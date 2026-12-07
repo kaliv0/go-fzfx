@@ -297,7 +297,7 @@ func (f *finder) readKey(ctx context.Context) error {
 		switch e.Key() {
 		case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
 			return ErrAbort
-		case tcell.KeyBackspace, tcell.KeyBackspace2:
+		case tcell.KeyBackspace:
 			if len(f.state.input) == 0 {
 				return nil
 			}
@@ -387,20 +387,28 @@ func (f *finder) readKey(ctx context.Context) error {
 				f.pendingAdvanceAtCount = 0
 				snapCursor(f.state.y != prevY)
 			}
-		default:
-			if e.Rune() != 0 {
-				width, _ := f.term.Size()
-				maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
-				if !inputFitsRune(f.state.input, e.Rune(), maxLineWidth) {
-					// Discard inputted rune.
-					return nil
-				}
-
-				x := f.state.x
-				f.state.input = append(f.state.input[:x], append([]rune{e.Rune()}, f.state.input[x:]...)...)
-				f.state.cursorX += runewidth.RuneWidth(e.Rune())
-				f.state.x++
+		case tcell.KeyRune:
+			if e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
+				return nil
 			}
+			r := rune(0)
+			if s := e.Str(); s != "" {
+				r, _ = utf8.DecodeRuneInString(s)
+			}
+			if r == 0 {
+				return nil
+			}
+			width, _ := f.term.Size()
+			maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
+			if !inputFitsRune(f.state.input, r, maxLineWidth) {
+				// Discard inputted rune.
+				return nil
+			}
+
+			x := f.state.x
+			f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
+			f.state.cursorX += runewidth.RuneWidth(r)
+			f.state.x++
 		}
 	case *tcell.EventResize:
 		f.term.Clear()

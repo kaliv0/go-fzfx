@@ -34,30 +34,28 @@ var (
 		tcell.KeyCtrlP,
 		tcell.KeyCtrlU,
 		tcell.KeyCtrlW,
-		tcell.KeyBackspace2,
 		tcell.KeyUp,
 		tcell.KeyDown,
 		tcell.KeyLeft,
 		tcell.KeyRight,
 	}
 	keyMap = map[tcell.Key]string{
-		tcell.KeyCtrlA:      "A",
-		tcell.KeyCtrlB:      "B",
-		tcell.KeyCtrlE:      "E",
-		tcell.KeyCtrlF:      "F",
-		tcell.KeyBackspace:  "backspace",
-		tcell.KeyTab:        "tab",
-		tcell.KeyCtrlJ:      "J",
-		tcell.KeyCtrlK:      "K",
-		tcell.KeyCtrlN:      "N",
-		tcell.KeyCtrlP:      "P",
-		tcell.KeyCtrlU:      "U",
-		tcell.KeyCtrlW:      "W",
-		tcell.KeyBackspace2: "backspace2",
-		tcell.KeyUp:         "up",
-		tcell.KeyDown:       "down",
-		tcell.KeyLeft:       "left",
-		tcell.KeyRight:      "right",
+		tcell.KeyCtrlA:     "A",
+		tcell.KeyCtrlB:     "B",
+		tcell.KeyCtrlE:     "E",
+		tcell.KeyCtrlF:     "F",
+		tcell.KeyBackspace: "backspace",
+		tcell.KeyTab:       "tab",
+		tcell.KeyCtrlJ:     "J",
+		tcell.KeyCtrlK:     "K",
+		tcell.KeyCtrlN:     "N",
+		tcell.KeyCtrlP:     "P",
+		tcell.KeyCtrlU:     "U",
+		tcell.KeyCtrlW:     "W",
+		tcell.KeyUp:        "up",
+		tcell.KeyDown:      "down",
+		tcell.KeyLeft:      "left",
+		tcell.KeyRight:     "right",
 	}
 )
 
@@ -109,10 +107,11 @@ func TestFuzz(t *testing.T) {
 
 		var name string
 		for _, e := range events {
-			if e.(*tcell.EventKey).Rune() != 0 {
-				name += string(e.(*tcell.EventKey).Rune())
+			ek := e.(*tcell.EventKey)
+			if s := ek.Str(); s != "" {
+				name += s
 			} else {
-				name += "[" + keyMap[e.(*tcell.EventKey).Key()] + "]"
+				name += "[" + keyMap[ek.Key()] + "]"
 			}
 		}
 		if !utf8.ValidString(name) {

@@ -224,12 +224,16 @@ func captureOnCursor(opt *opt) (*sync.Mutex, *[]onCursorCall) {
 
 func readKeyEvent(t *testing.T, f *finder, term *TerminalMock, key tcell.Key) {
 	t.Helper()
-	readKeyRune(t, f, term, key, rune(key))
+	readKeyRune(t, f, term, key, 0)
 }
 
 func readKeyRune(t *testing.T, f *finder, term *TerminalMock, key tcell.Key, ch rune) {
 	t.Helper()
-	term.SetEventsV2(tcell.NewEventKey(key, ch, tcell.ModNone))
+	str := ""
+	if key == tcell.KeyRune {
+		str = string(ch)
+	}
+	term.SetEventsV2(tcell.NewEventKey(key, str, tcell.ModNone))
 	if err := f.readKey(context.Background()); err != nil {
 		t.Fatalf("readKey: %v", err)
 	}
@@ -456,7 +460,7 @@ func TestReadKey_multiEmptyMatched(t *testing.T) {
 			wantY, wantCursorY := f.state.y, f.state.cursorY
 			f.stateMu.RUnlock()
 
-			term.SetEventsV2(tcell.NewEventKey(tc.key, rune(tc.key), tcell.ModNone))
+			term.SetEventsV2(tcell.NewEventKey(tc.key, "", tcell.ModNone))
 			err := f.readKey(context.Background())
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("readKey = %v, want %v", err, tc.want)
