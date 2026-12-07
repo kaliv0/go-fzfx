@@ -292,125 +292,7 @@ func (f *finder) readKey(ctx context.Context) error {
 		}
 	}
 
-	switch e := e.(type) {
-	case *tcell.EventKey:
-		switch e.Key() {
-		case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
-			return ErrAbort
-		case tcell.KeyBackspace:
-			if len(f.state.input) == 0 {
-				return nil
-			}
-			if f.state.x == 0 {
-				return nil
-			}
-			x := f.state.x
-			f.state.cursorX -= runewidth.RuneWidth(f.state.input[x-1])
-			f.state.x--
-			f.state.input = append(f.state.input[:x-1], f.state.input[x:]...)
-		case tcell.KeyDelete:
-			if f.state.x == len(f.state.input) {
-				return nil
-			}
-			x := f.state.x
-
-			f.state.input = append(f.state.input[:x], f.state.input[x+1:]...)
-		case tcell.KeyEnter:
-			return errEntered
-		case tcell.KeyLeft, tcell.KeyCtrlB:
-			if f.state.x > 0 {
-				f.state.cursorX -= runewidth.RuneWidth(f.state.input[f.state.x-1])
-				f.state.x--
-			}
-		case tcell.KeyRight, tcell.KeyCtrlF:
-			if f.state.x < len(f.state.input) {
-				f.state.cursorX += runewidth.RuneWidth(f.state.input[f.state.x])
-				f.state.x++
-			}
-		case tcell.KeyCtrlA, tcell.KeyHome:
-			f.state.cursorX = 0
-			f.state.x = 0
-		case tcell.KeyCtrlE, tcell.KeyEnd:
-			f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-			f.state.x = len(f.state.input)
-		case tcell.KeyCtrlW:
-			in := f.state.input[:f.state.x]
-			inStr := string(in)
-			pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
-			if pos == -1 {
-				f.state.input = []rune{}
-				f.state.cursorX = 0
-				f.state.x = 0
-				return nil
-			}
-			pos = utf8.RuneCountInString(inStr[:pos])
-			newIn := f.state.input[:pos+1]
-			f.state.input = newIn
-			f.state.cursorX = runewidth.StringWidth(string(newIn))
-			f.state.x = len(newIn)
-		case tcell.KeyCtrlU:
-			f.state.input = f.state.input[f.state.x:]
-			f.state.cursorX = 0
-			f.state.x = 0
-		case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
-			moveAndSnap(1)
-		case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
-			moveAndSnap(-1)
-		case tcell.KeyPgUp:
-			moveAndSnap(pageScrollBy)
-		case tcell.KeyPgDn:
-			moveAndSnap(-pageScrollBy)
-		case tcell.KeyTab:
-			if !f.opt.multi {
-				return nil
-			}
-			if matchedLinesCount == 0 {
-				return nil
-			}
-			idx := f.state.matched[f.state.y].Idx
-			if _, ok := f.state.selection[idx]; ok {
-				delete(f.state.selection, idx)
-			} else {
-				f.state.selection[idx] = f.state.selectionIdx
-				f.state.selectionIdx++
-			}
-			// Tab always steps toward near-prompt matched index, not screen direction.
-			prevY, prevCursorY := f.state.y, f.state.cursorY
-			if f.state.y > 0 {
-				f.state.y--
-			}
-			if f.state.cursorY > 0 {
-				f.state.cursorY--
-			}
-			if f.state.y != prevY || f.state.cursorY != prevCursorY {
-				f.pendingCursorAdvance = 0
-				f.pendingAdvanceAtCount = 0
-				snapCursor(f.state.y != prevY)
-			}
-		case tcell.KeyRune:
-			if e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
-				return nil
-			}
-			r := rune(0)
-			if s := e.Str(); s != "" {
-				r, _ = utf8.DecodeRuneInString(s)
-			}
-			if r == 0 {
-				return nil
-			}
-			width, _ := f.term.Size()
-			maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
-			if !inputFitsRune(f.state.input, r, maxLineWidth) {
-				// Discard inputted rune.
-				return nil
-			}
-
-			x := f.state.x
-			f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
-			f.state.cursorX += runewidth.RuneWidth(r)
-			f.state.x++
-		}
-	case *tcell.EventResize:
+	if _, ok := e.(*tcell.EventResize); ok {
 		f.term.Clear()
 
 		width, height := f.term.Size()
@@ -425,6 +307,130 @@ func (f *finder) readKey(ctx context.Context) error {
 			f.state.x = len(f.state.input)
 			f.state.cursorX = runewidth.StringWidth(string(f.state.input))
 		}
+		return nil
+	}
+
+	ek, ok := e.(*tcell.EventKey)
+	if !ok {
+		return nil
+	}
+
+	switch ek.Key() {
+	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
+		return ErrAbort
+	case tcell.KeyBackspace:
+		if len(f.state.input) == 0 {
+			return nil
+		}
+		if f.state.x == 0 {
+			return nil
+		}
+		x := f.state.x
+		f.state.cursorX -= runewidth.RuneWidth(f.state.input[x-1])
+		f.state.x--
+		f.state.input = append(f.state.input[:x-1], f.state.input[x:]...)
+	case tcell.KeyDelete:
+		if f.state.x == len(f.state.input) {
+			return nil
+		}
+		x := f.state.x
+
+		f.state.input = append(f.state.input[:x], f.state.input[x+1:]...)
+	case tcell.KeyEnter:
+		return errEntered
+	case tcell.KeyLeft, tcell.KeyCtrlB:
+		if f.state.x > 0 {
+			f.state.cursorX -= runewidth.RuneWidth(f.state.input[f.state.x-1])
+			f.state.x--
+		}
+	case tcell.KeyRight, tcell.KeyCtrlF:
+		if f.state.x < len(f.state.input) {
+			f.state.cursorX += runewidth.RuneWidth(f.state.input[f.state.x])
+			f.state.x++
+		}
+	case tcell.KeyCtrlA, tcell.KeyHome:
+		f.state.cursorX = 0
+		f.state.x = 0
+	case tcell.KeyCtrlE, tcell.KeyEnd:
+		f.state.cursorX = runewidth.StringWidth(string(f.state.input))
+		f.state.x = len(f.state.input)
+	case tcell.KeyCtrlW:
+		in := f.state.input[:f.state.x]
+		inStr := string(in)
+		pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
+		if pos == -1 {
+			f.state.input = []rune{}
+			f.state.cursorX = 0
+			f.state.x = 0
+			return nil
+		}
+		pos = utf8.RuneCountInString(inStr[:pos])
+		newIn := f.state.input[:pos+1]
+		f.state.input = newIn
+		f.state.cursorX = runewidth.StringWidth(string(newIn))
+		f.state.x = len(newIn)
+	case tcell.KeyCtrlU:
+		f.state.input = f.state.input[f.state.x:]
+		f.state.cursorX = 0
+		f.state.x = 0
+	case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
+		moveAndSnap(1)
+	case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
+		moveAndSnap(-1)
+	case tcell.KeyPgUp:
+		moveAndSnap(pageScrollBy)
+	case tcell.KeyPgDn:
+		moveAndSnap(-pageScrollBy)
+	case tcell.KeyTab:
+		if !f.opt.multi {
+			return nil
+		}
+		if matchedLinesCount == 0 {
+			return nil
+		}
+		idx := f.state.matched[f.state.y].Idx
+		if _, ok := f.state.selection[idx]; ok {
+			delete(f.state.selection, idx)
+		} else {
+			f.state.selection[idx] = f.state.selectionIdx
+			f.state.selectionIdx++
+		}
+		// Tab always steps toward near-prompt matched index, not screen direction.
+		prevY, prevCursorY := f.state.y, f.state.cursorY
+		if f.state.y > 0 {
+			f.state.y--
+		}
+		if f.state.cursorY > 0 {
+			f.state.cursorY--
+		}
+		if f.state.y != prevY || f.state.cursorY != prevCursorY {
+			f.pendingCursorAdvance = 0
+			f.pendingAdvanceAtCount = 0
+			snapCursor(f.state.y != prevY)
+		}
+	case tcell.KeyRune:
+		if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
+			return nil
+		}
+		r := rune(0)
+		if s := ek.Str(); s != "" {
+			r, _ = utf8.DecodeRuneInString(s)
+		}
+		if r == 0 {
+			return nil
+		}
+		width, _ := f.term.Size()
+		maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
+		if !inputFitsRune(f.state.input, r, maxLineWidth) {
+			// Discard inputted rune.
+			return nil
+		}
+
+		x := f.state.x
+		f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
+		f.state.cursorX += runewidth.RuneWidth(r)
+		f.state.x++
+	default:
 	}
 	return nil
 }
@@ -560,6 +566,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 				return f.selectedIndices()
 			case err != nil:
 				return nil, fmt.Errorf("failed to read a key: %w", err)
+			default:
 			}
 		}
 	}

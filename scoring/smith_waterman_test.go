@@ -10,8 +10,14 @@ func Test_smithWaterman(t *testing.T) {
 	t.Parallel()
 
 	old := os.Getenv("DEBUG")
-	os.Setenv("DEBUG", "true")
-	defer os.Setenv("DEBUG", old)
+	if err := os.Setenv("DEBUG", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Setenv("DEBUG", old); err != nil {
+			t.Errorf("restore DEBUG: %v", err)
+		}
+	}()
 
 	cases := []struct {
 		s1, s2        string

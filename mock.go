@@ -96,6 +96,7 @@ func (m *TerminalMock) SetEventsV2(events ...tcell.Event) {
 		case *tcell.EventResize:
 			w, h := e.Size()
 			m.SetSize(w, h)
+		default:
 		}
 	}
 }

@@ -147,7 +147,7 @@ func (f *finder) _draw() {
 			hasHighlighted := false
 			if posIdx < len(f.state.input) {
 				from, to := m.Pos[0], m.Pos[1]
-				if !(from == -1 && to == -1) && (from <= j && j <= to) {
+				if (from != -1 || to != -1) && (from <= j && j <= to) {
 					if unicode.ToLower(f.state.input[posIdx]) == unicode.ToLower(r) {
 						style = tcell.StyleDefault.
 							Foreground(tcell.ColorGreen).
@@ -383,6 +383,7 @@ func (f *finder) _drawPreview() {
 					case ansisgr.ModeRGB:
 						r, g, b := color.RGB()
 						style = style.Foreground(tcell.NewRGBColor(int32(r), int32(g), int32(b)))
+					default:
 					}
 				}
 				if color, valid := rstyle.Background(); valid {
@@ -394,6 +395,7 @@ func (f *finder) _drawPreview() {
 					case ansisgr.ModeRGB:
 						r, g, b := color.RGB()
 						style = style.Background(tcell.NewRGBColor(int32(r), int32(g), int32(b)))
+					default:
 					}
 				}
 

@@ -14,14 +14,18 @@ func TestCalculate(t *testing.T) {
 		"must panic":      {s1: "foo", s2: "foobar", willPanic: true},
 	}
 
-	for _, c := range cases {
-		if c.willPanic {
-			defer func() {
-				if err := recover(); err == nil {
-					t.Error("Calculate must panic")
-				}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			panicked := true
+			func() {
+				defer func() { _ = recover() }()
+				Calculate(c.s1, c.s2)
+				panicked = false
 			}()
-		}
-		Calculate(c.s1, c.s2)
+			if panicked != c.willPanic {
+				t.Fatalf("panicked = %v, want %v", panicked, c.willPanic)
+			}
+		})
 	}
 }
