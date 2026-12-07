@@ -33,6 +33,15 @@ See [PLAN.md](PLAN.md) for the full roadmap and design notes.
 $ go get github.com/kaliv0/go-fzfx
 ```
 
+## Compatibility
+
+Runtime depends on [tcell/v3](https://github.com/gdamore/tcell). Supported platforms are Linux and macOS. Windows is unsupported.
+
+`Find`, `FindMulti`, and option APIs stay stable. The break is mock and testing helpers:
+
+- `TerminalMock` no longer embeds tcell's `SimulationScreen`, so inherited `PostEvent`, `ChannelEvents`, and inherited `InjectKey` are gone.
+- Use `PushEvent` (replaces `PostEvent`), owned `InjectKey`, and `SetEventsV2` with v3 event constructors (`NewEventKey` string form).
+
 ## Usage
 `go-fzfx` provides two functions, `Find` and `FindMulti`.
 `FindMulti` can select multiple lines. It is similar to `fzf -m`.
