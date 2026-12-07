@@ -554,32 +554,36 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 			case errors.Is(err, ErrAbort):
 				return nil, ErrAbort
 			case errors.Is(err, errEntered):
-				f.stateMu.RLock()
-				defer f.stateMu.RUnlock()
-
-				if len(f.state.matched) == 0 {
-					return nil, ErrAbort
-				}
-				if f.opt.multi {
-					if len(f.state.selection) == 0 {
-						return []int{f.state.matched[f.state.y].Idx}, nil
-					}
-					poss, idxs := make([]int, 0, len(f.state.selection)), make([]int, 0, len(f.state.selection))
-					for idx, pos := range f.state.selection {
-						idxs = append(idxs, idx)
-						poss = append(poss, pos)
-					}
-					sort.Slice(idxs, func(i, j int) bool {
-						return poss[i] < poss[j]
-					})
-					return idxs, nil
-				}
-				return []int{f.state.matched[f.state.y].Idx}, nil
+				return f.selectedIndices()
 			case err != nil:
 				return nil, fmt.Errorf("failed to read a key: %w", err)
 			}
 		}
 	}
+}
+
+func (f *finder) selectedIndices() ([]int, error) {
+	f.stateMu.RLock()
+	defer f.stateMu.RUnlock()
+
+	if len(f.state.matched) == 0 {
+		return nil, ErrAbort
+	}
+	if f.opt.multi {
+		if len(f.state.selection) == 0 {
+			return []int{f.state.matched[f.state.y].Idx}, nil
+		}
+		poss, idxs := make([]int, 0, len(f.state.selection)), make([]int, 0, len(f.state.selection))
+		for idx, pos := range f.state.selection {
+			idxs = append(idxs, idx)
+			poss = append(poss, pos)
+		}
+		sort.Slice(idxs, func(i, j int) bool {
+			return poss[i] < poss[j]
+		})
+		return idxs, nil
+	}
+	return []int{f.state.matched[f.state.y].Idx}, nil
 }
 
 // Find displays a UI that provides fuzzy finding against the provided slice.

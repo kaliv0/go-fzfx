@@ -5,7 +5,8 @@ import (
 	"os"
 
 	"github.com/gdamore/tcell/v2"
-	fzfx "github.com/kaliv0/go-fzfx"
+
+	"github.com/kaliv0/go-fzfx"
 )
 
 func ExampleFind() {

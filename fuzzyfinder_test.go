@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	update = flag.Bool("update", false, "update golden files")
-	real   = flag.Bool("real", false, "display the actual layout to the terminal")
+	update      = flag.Bool("update", false, "update golden files")
+	displayReal = flag.Bool("real", false, "display the actual layout to the terminal")
 )
 
 func init() {
@@ -96,7 +96,7 @@ var tracks = []*track{
 }
 
 func TestReal(t *testing.T) {
-	if !*real {
+	if !*displayReal {
 		t.Skip("--real is disabled")
 		return
 	}

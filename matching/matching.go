@@ -344,22 +344,19 @@ func match(input string, slice []string, opt opt) (res []Matched) {
 		return nil
 	}
 	inRunes := []rune(input)
-	insensitive := opt.mode == ModeCaseInsensitive
 
-	var sc *foldScratch
-	var inBytes []byte
-	if insensitive {
-		sc = foldScratchPool.Get().(*foldScratch)
-		defer foldScratchPool.Put(sc)
-		inBytes = []byte(input)
+	if opt.mode != ModeCaseInsensitive {
+		for idxOfSlice, original := range slice {
+			res = matchOne(res, idxOfSlice, original, input, inRunes, opt.strategy)
+		}
+		return res
 	}
 
-	for idxOfSlice, original := range slice {
-		if !insensitive {
-			res = matchOne(res, idxOfSlice, original, input, inRunes, opt.strategy)
-			continue
-		}
+	sc := foldScratchPool.Get().(*foldScratch)
+	defer foldScratchPool.Put(sc)
+	inBytes := []byte(input)
 
+	for idxOfSlice, original := range slice {
 		ascii, hasUpper := scanASCII(original)
 		if ascii {
 			if !hasUpper {
