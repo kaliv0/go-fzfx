@@ -35,7 +35,7 @@ $ go get github.com/kaliv0/go-fzfx
 
 ## Compatibility
 
-Runtime depends on [tcell/v3](https://github.com/gdamore/tcell). Supported platforms are Linux and macOS. Windows is unsupported.
+Runtime depends on [tcell/v3](https://github.com/gdamore/tcell). Supported platforms are Linux and macOS. Windows is unsupported; `Find` / `FindMulti` return `ErrUnsupportedPlatform` on other OSes.
 
 `Find`, `FindMulti`, and option APIs stay stable. The break is mock and testing helpers:
 

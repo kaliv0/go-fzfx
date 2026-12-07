@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -20,12 +21,12 @@ func Test_parseStyle(t *testing.T) {
 		},
 		{
 			name:     "green fg",
-			style:    tcell.StyleDefault.Foreground(tcell.ColorGreen),
+			style:    tcell.StyleDefault.Foreground(color.Green),
 			expected: "\x1b[38;5;2m",
 		},
 		{
 			name:     "green bg",
-			style:    tcell.StyleDefault.Background(tcell.ColorGreen),
+			style:    tcell.StyleDefault.Background(color.Green),
 			expected: "\x1b[48;5;2m",
 		},
 		{
@@ -40,17 +41,17 @@ func Test_parseStyle(t *testing.T) {
 		},
 		{
 			name:     "palette index 42",
-			style:    tcell.StyleDefault.Foreground(tcell.PaletteColor(42)),
+			style:    tcell.StyleDefault.Foreground(color.PaletteColor(42)),
 			expected: "\x1b[38;5;42m",
 		},
 		{
 			name:     "rgb fg",
-			style:    tcell.StyleDefault.Foreground(tcell.NewRGBColor(1, 2, 3)),
+			style:    tcell.StyleDefault.Foreground(color.NewRGBColor(1, 2, 3)),
 			expected: "\x1b[38;2;1;2;3m",
 		},
 		{
 			name:     "rgb bg",
-			style:    tcell.StyleDefault.Background(tcell.NewRGBColor(10, 20, 30)),
+			style:    tcell.StyleDefault.Background(color.NewRGBColor(10, 20, 30)),
 			expected: "\x1b[48;2;10;20;30m",
 		},
 	}

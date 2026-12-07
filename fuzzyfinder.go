@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -23,8 +24,10 @@ import (
 
 var (
 	// ErrAbort is returned from Find* functions if there are no selections.
-	ErrAbort   = errors.New("abort")
-	errEntered = errors.New("entered")
+	ErrAbort = errors.New("abort")
+	// ErrUnsupportedPlatform is returned when Find* runs on an unsupported OS.
+	ErrUnsupportedPlatform = fmt.Errorf("go-fzfx requires Linux or macOS (running on %s)", runtime.GOOS)
+	errEntered             = errors.New("entered")
 )
 
 type state struct {
@@ -90,6 +93,11 @@ func newFinder() *finder {
 
 func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt) error {
 	if f.term == nil {
+		switch runtime.GOOS {
+		case "linux", "darwin":
+		default:
+			return ErrUnsupportedPlatform
+		}
 		screen, err := tcell.NewScreen()
 		if err != nil {
 			return fmt.Errorf("failed to new screen: %w", err)

@@ -8,7 +8,7 @@ type terminal interface {
 	Init() error
 	Fini()
 	Clear()
-	SetContent(x int, y int, primary rune, combining []rune, style tcell.Style)
+	Put(x int, y int, str string, style tcell.Style) (string, int)
 	Show()
 	ShowCursor(x int, y int)
 	Size() (int, int)

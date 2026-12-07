@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -44,13 +45,9 @@ func (m *TerminalMock) Clear() {
 	m.buf.Fill(' ', tcell.StyleDefault)
 }
 
-// SetContent writes a cell via CellBuffer.Put.
-func (m *TerminalMock) SetContent(x, y int, primary rune, combining []rune, style tcell.Style) {
-	s := string(primary)
-	if len(combining) > 0 {
-		s += string(combining)
-	}
-	m.buf.Put(x, y, s, style)
+// Put writes a cell via CellBuffer.Put.
+func (m *TerminalMock) Put(x, y int, str string, style tcell.Style) (string, int) {
+	return m.buf.Put(x, y, str, style)
 }
 
 // Show is a no-op for the in-memory mock.
@@ -113,15 +110,15 @@ func (m *TerminalMock) GetResult() string {
 	if m.cx >= 0 && m.cy >= 0 && m.cx < width && m.cy < height {
 		str, _, _ := m.buf.Get(m.cx, m.cy)
 		if str == " " || str == "" {
-			m.buf.Put(m.cx, m.cy, "\u2588", tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorDefault))
+			m.buf.Put(m.cx, m.cy, "\u2588", tcell.StyleDefault.Foreground(color.White).Background(color.Default))
 		} else {
 			r, _ := utf8.DecodeRuneInString(str)
-			m.buf.Put(m.cx, m.cy, string(r), tcell.StyleDefault.Background(tcell.ColorWhite))
+			m.buf.Put(m.cx, m.cy, string(r), tcell.StyleDefault.Background(color.White))
 		}
 	}
 
 	for h := range height {
-		prevFg, prevBg := tcell.ColorDefault, tcell.ColorDefault
+		prevFg, prevBg := color.Default, color.Default
 
 		for w := 0; w < width; w++ {
 			str, style, cellWidth := m.buf.Get(w, h)
@@ -214,25 +211,25 @@ func parseStyle(style tcell.Style) string {
 
 	switch {
 	case fg == 0: // Ignore.
-	case fg == tcell.ColorDefault:
+	case fg == color.Default:
 		params = append(params, "39")
-	case fg&tcell.ColorIsRGB != 0 || fg > tcell.Color255:
+	case fg.IsRGB() || fg > color.XTerm255:
 		r, g, b := fg.RGB()
 		params = append(params, "38", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
 		// Cast to int - Color.String is not a palette index.
-		params = append(params, "38", "5", fmt.Sprint(int(fg-tcell.ColorValid)))
+		params = append(params, "38", "5", fmt.Sprint(int(fg-color.IsValid)))
 	}
 
 	switch {
 	case bg == 0: // Ignore.
-	case bg == tcell.ColorDefault:
+	case bg == color.Default:
 		params = append(params, "49")
-	case bg&tcell.ColorIsRGB != 0 || bg > tcell.Color255:
+	case bg.IsRGB() || bg > color.XTerm255:
 		r, g, b := bg.RGB()
 		params = append(params, "48", "2", fmt.Sprint(r), fmt.Sprint(g), fmt.Sprint(b))
 	default:
-		params = append(params, "48", "5", fmt.Sprint(int(bg-tcell.ColorValid)))
+		params = append(params, "48", "5", fmt.Sprint(int(bg-color.IsValid)))
 	}
 
 	return fmt.Sprintf("\x1b[%sm", strings.Join(params, ";"))
