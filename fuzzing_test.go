@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -92,11 +93,11 @@ func TestFuzz(t *testing.T) {
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-	for i := 0; i < r.Intn(*numCases)+10; i++ {
+	for i := range r.Intn(*numCases) + 10 {
 		// Keep event preload small relative to EventQ capacity.
 		n := r.Intn(min(*numEvents, 10))
 		events := make([]tcell.Event, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if r.Intn(10) > 3 {
 				events[i] = ch(letters[r.Intn(len(letters)-1)])
 			} else {
@@ -127,7 +128,8 @@ func TestFuzz(t *testing.T) {
 			}()
 
 			var mu sync.RWMutex
-			tracks := tracks
+			// Per-case copy so hot-reload appends do not mutate the package fixture.
+			items := slices.Clone(tracks)
 
 			finder, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
@@ -144,7 +146,7 @@ func TestFuzz(t *testing.T) {
 				fzfx.WithHeader(header),
 			}
 			if *hotReload {
-				iface = &tracks
+				iface = &items
 				opts = append(opts, fzfx.WithHotReloadLock(mu.RLocker()))
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -160,13 +162,13 @@ func TestFuzz(t *testing.T) {
 								Album:  randString(r, 24),
 							}
 							mu.Lock()
-							tracks = append(tracks, &t)
+							items = append(items, &t)
 							mu.Unlock()
 						}
 					}
 				}()
 			} else {
-				iface = tracks
+				iface = items
 			}
 
 			_, err := finder.Find(

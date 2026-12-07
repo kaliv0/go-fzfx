@@ -428,10 +428,10 @@ func (f *finder) draw(d time.Duration) {
 	f.drawTimer.Reset(d)
 }
 
-func consumeIterator(iter *ansisgr.Iterator, r rune) {
+func consumeIterator(iter *ansisgr.Iterator, stop rune) {
 	for {
 		r, _, ok := iter.Next()
-		if !ok || r == '\n' {
+		if !ok || r == stop {
 			return
 		}
 	}

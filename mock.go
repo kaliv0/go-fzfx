@@ -120,7 +120,8 @@ func (m *TerminalMock) GetResult() string {
 	for h := range height {
 		prevFg, prevBg := color.Default, color.Default
 
-		for w := 0; w < width; w++ {
+		// C-style loop: wide cells advance w by cell width (range-int cannot skip).
+		for w := 0; w < width; {
 			str, style, cellWidth := m.buf.Get(w, h)
 			fg := style.GetForeground()
 			bg := style.GetBackground()
@@ -139,9 +140,10 @@ func (m *TerminalMock) GetResult() string {
 					skip = rw
 				}
 			}
-			if skip > 1 {
-				w += skip - 1
+			if skip < 1 {
+				skip = 1
 			}
+			w += skip
 		}
 		s.WriteString("\n")
 	}

@@ -703,12 +703,12 @@ func BenchmarkMatch(b *testing.B) {
 	b.ReportAllocs()
 
 	b.Run("case insensitive", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			matching.FindAll(in, benchSlice)
 		}
 	})
 	b.Run("case sensitive", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			matching.FindAll(in, benchSlice, matching.WithMode(matching.ModeCaseSensitive))
 		}
 	})
