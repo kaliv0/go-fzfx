@@ -68,6 +68,13 @@ type finder struct {
 	itemCountAtLastFilter int
 	lastFilterInput       string
 
+	// pendingCursorAdvance is a matched-index step queued on toward-end overscroll.
+	// Applied once matched grows past pendingAdvanceAtCount (avoids cursor jumps when the
+	// matched list changes without actually growing, e.g. due to app-level re-ranking or
+	// other hot-reload updates).
+	pendingCursorAdvance  int
+	pendingAdvanceAtCount int
+
 	previewCacheIdx    int
 	previewCacheWidth  int
 	previewCacheHeight int
@@ -103,6 +110,8 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	f.state = state{}
 	f.itemCountAtLastFilter = 0
 	f.lastFilterInput = ""
+	f.pendingCursorAdvance = 0
+	f.pendingAdvanceAtCount = 0
 	f.previewCacheIdx = 0
 	f.previewCacheWidth = -1
 	f.previewCacheHeight = -1
@@ -248,10 +257,11 @@ func (f *finder) readKey(ctx context.Context) error {
 	notify := false
 	var q string
 	var cursorIdx, matchCount int
+	var moved bool
 	defer func() {
 		f.stateMu.Unlock()
 		if notify {
-			f.notifyCursor(q, cursorIdx, matchCount)
+			f.notifyCursor(q, cursorIdx, matchCount, moved)
 		}
 	}()
 
@@ -259,11 +269,32 @@ func (f *finder) readKey(ctx context.Context) error {
 	matchedLinesCount := len(f.state.matched)
 	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 	pageScrollBy := lay.pageScrollBy
-	snapCursor := func() {
+	snapCursor := func(didMove bool) {
 		notify = true
+		moved = didMove
 		q = string(f.state.input)
 		cursorIdx = f.state.y
 		matchCount = len(f.state.matched)
+	}
+	moveAndSnap := func(screenDelta int) {
+		prevY := f.state.y
+		f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
+		didMove := f.state.y != prevY
+		snapCursor(didMove)
+		f.pendingCursorAdvance = 0
+		f.pendingAdvanceAtCount = 0
+		if didMove {
+			return
+		}
+		step := screenDelta
+		if lay.promptTop {
+			step = -screenDelta
+		}
+		// Queue advance when the user pushes past the high matched bound.
+		if step > 0 && matchedLinesCount > 0 && prevY == matchedLinesCount-1 {
+			f.pendingCursorAdvance = step
+			f.pendingAdvanceAtCount = matchedLinesCount
+		}
 	}
 
 	switch e := e.(type) {
@@ -327,17 +358,13 @@ func (f *finder) readKey(ctx context.Context) error {
 			f.state.cursorX = 0
 			f.state.x = 0
 		case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
-			f.moveCursorScreen(1, matchedLinesCount, lay)
-			snapCursor()
+			moveAndSnap(1)
 		case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
-			f.moveCursorScreen(-1, matchedLinesCount, lay)
-			snapCursor()
+			moveAndSnap(-1)
 		case tcell.KeyPgUp:
-			f.moveCursorScreen(pageScrollBy, matchedLinesCount, lay)
-			snapCursor()
+			moveAndSnap(pageScrollBy)
 		case tcell.KeyPgDn:
-			f.moveCursorScreen(-pageScrollBy, matchedLinesCount, lay)
-			snapCursor()
+			moveAndSnap(-pageScrollBy)
 		case tcell.KeyTab:
 			if !f.opt.multi {
 				return nil
@@ -361,7 +388,9 @@ func (f *finder) readKey(ctx context.Context) error {
 				f.state.cursorY--
 			}
 			if f.state.y != prevY || f.state.cursorY != prevCursorY {
-				snapCursor()
+				f.pendingCursorAdvance = 0
+				f.pendingAdvanceAtCount = 0
+				snapCursor(f.state.y != prevY)
 			}
 		default:
 			if e.Rune() != 0 {

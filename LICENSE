@@ -1,11 +1,7 @@
 MIT License
 
-Copyright (c) 2019-2021 ktr0731
 Copyright (c) 2026 kaliv0
-
-This repository is a fork of https://github.com/ktr0731/go-fuzzyfinder
-(original work by ktr0731). Modifications and additions in this fork
-(github.com/kaliv0/go-fzfx) are copyright kaliv0.
+Copyright (c) 2019-2021 ktr0731
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

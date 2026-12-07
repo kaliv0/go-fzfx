@@ -14,7 +14,7 @@ import fzfx "github.com/kaliv0/go-fzfx"
 This fork adds:
 
 - `WithOnFilter` — callback after each filter pass `(query, matchCount)`
-- `WithOnCursor` — callback after cursor moves `(query, cursorIndex, matchCount)` (after unlock; not on typing)
+- `WithOnCursor` — callback after cursor keys `(query, cursorIndex, matchCount, moved)`; runs after unlock, skips typing; `moved` is false when stuck at a bound (overscroll)
 - `WithPromptPosition` — prompt/header/count at top or bottom
 - `WithPreviewWidthPercent` — preview pane width as a percent of the terminal
 - Always-on tiered ranking: exact > prefix > contiguous > fuzzy

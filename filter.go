@@ -60,11 +60,11 @@ func (f *finder) notifyFilter(query string, matchCount int) {
 	f.opt.onFilter(query, matchCount)
 }
 
-func (f *finder) notifyCursor(query string, cursorIndex, matchCount int) {
+func (f *finder) notifyCursor(query string, cursorIndex, matchCount int, moved bool) {
 	if f.opt == nil || f.opt.onCursor == nil {
 		return
 	}
-	f.opt.onCursor(query, cursorIndex, matchCount)
+	f.opt.onCursor(query, cursorIndex, matchCount, moved)
 }
 
 // sameItems reports whether a and b share length and, when non-empty, backing array.
@@ -172,6 +172,8 @@ func (f *finder) filter() {
 	if len(f.state.matched) == 0 {
 		f.state.cursorY = 0
 		f.state.y = 0
+		f.pendingCursorAdvance = 0
+		f.pendingAdvanceAtCount = 0
 		return
 	}
 
@@ -181,6 +183,8 @@ func (f *finder) filter() {
 			if f.opt.preselected(m.Idx) {
 				f.state.y = i
 				f.state.cursorY = min(i, len(f.state.matched)-1)
+				f.pendingCursorAdvance = 0
+				f.pendingAdvanceAtCount = 0
 				n = len(f.state.matched)
 				return
 			}
@@ -192,11 +196,30 @@ func (f *finder) filter() {
 		// Fresh query - selection starts at the top of the new match list.
 		f.state.y = 0
 		f.state.cursorY = 0
+		f.pendingCursorAdvance = 0
+		f.pendingAdvanceAtCount = 0
 	case f.state.cursorY >= len(f.state.matched):
 		f.state.cursorY = len(f.state.matched) - 1
 		f.state.y = len(f.state.matched) - 1
 	case f.state.y >= len(f.state.matched):
 		f.state.y = len(f.state.matched) - 1
+	}
+
+	// Honor toward-end overscroll once hot-reload append grows the match list.
+	if f.pendingCursorAdvance > 0 && len(f.state.matched) > f.pendingAdvanceAtCount {
+		last := len(f.state.matched) - 1
+		if f.state.y < last {
+			adv := min(f.pendingCursorAdvance, last-f.state.y)
+			f.state.y += adv
+			_, height := f.term.Size()
+			lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+			maxCursorY := min(lay.maxCursorY, last)
+			if maxCursorY >= 0 {
+				f.state.cursorY += min(adv, maxCursorY-f.state.cursorY)
+			}
+		}
+		f.pendingCursorAdvance = 0
+		f.pendingAdvanceAtCount = 0
 	}
 
 	n = len(f.state.matched)

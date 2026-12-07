@@ -205,18 +205,19 @@ func TestOnFilter_hotReloadAppend(t *testing.T) {
 }
 
 type onCursorCall struct {
-	q string
-	y int
-	n int
+	q     string
+	y     int
+	n     int
+	moved bool
 }
 
 func captureOnCursor(opt *opt) (*sync.Mutex, *[]onCursorCall) {
 	var mu sync.Mutex
 	var calls []onCursorCall
-	opt.onCursor = func(query string, cursorIndex, matchCount int) {
+	opt.onCursor = func(query string, cursorIndex, matchCount int, moved bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		calls = append(calls, onCursorCall{query, cursorIndex, matchCount})
+		calls = append(calls, onCursorCall{query, cursorIndex, matchCount, moved})
 	}
 	return &mu, &calls
 }
@@ -246,10 +247,11 @@ func assertOnCursorCalls(t *testing.T, mu *sync.Mutex, calls *[]onCursorCall, wa
 	return out
 }
 
-func assertOnCursorPayload(t *testing.T, got onCursorCall, wantQ string, wantY, wantN int) {
+func assertOnCursorPayload(t *testing.T, got onCursorCall, wantQ string, wantY, wantN int, wantMoved bool) {
 	t.Helper()
-	if got.q != wantQ || got.y != wantY || got.n != wantN {
-		t.Fatalf("onCursor = {%q, %d, %d}, want {%q, %d, %d}", got.q, got.y, got.n, wantQ, wantY, wantN)
+	if got.q != wantQ || got.y != wantY || got.n != wantN || got.moved != wantMoved {
+		t.Fatalf("onCursor = {%q, %d, %d, %v}, want {%q, %d, %d, %v}",
+			got.q, got.y, got.n, got.moved, wantQ, wantY, wantN, wantMoved)
 	}
 }
 
@@ -289,7 +291,7 @@ func TestOnCursor_moveFires(t *testing.T) {
 			readKeyEvent(t, f, term, tc.towardEnd)
 
 			got := assertOnCursorCalls(t, mu, calls, 1)[0]
-			assertOnCursorPayload(t, got, tc.query, tc.wantY, len(items))
+			assertOnCursorPayload(t, got, tc.query, tc.wantY, len(items), true)
 		})
 	}
 }
@@ -301,7 +303,7 @@ func TestOnCursor_afterUnlock(t *testing.T) {
 	opt := defaultOption
 	f, term := NewWithMockedTerminal()
 	done := make(chan struct{})
-	opt.onCursor = func(query string, cursorIndex, matchCount int) {
+	opt.onCursor = func(query string, cursorIndex, matchCount int, moved bool) {
 		locked := make(chan struct{})
 		go func() {
 			f.stateMu.Lock()
@@ -362,7 +364,7 @@ func TestOnCursor_atEndStillFires(t *testing.T) {
 			readKeyEvent(t, f, term, tc.towardEnd)
 
 			got := assertOnCursorCalls(t, mu, calls, 1)[0]
-			assertOnCursorPayload(t, got, "", end, len(items))
+			assertOnCursorPayload(t, got, "", end, len(items), false)
 		})
 	}
 }
@@ -399,7 +401,7 @@ func TestOnCursor_tabStepFires(t *testing.T) {
 	readKeyEvent(t, f, term, tcell.KeyTab)
 
 	got := assertOnCursorCalls(t, mu, calls, 1)[0]
-	assertOnCursorPayload(t, got, "", 1, len(items))
+	assertOnCursorPayload(t, got, "", 1, len(items), true)
 
 	f.stateMu.Lock()
 	f.state.y = 0
@@ -485,6 +487,85 @@ func TestOnCursor_nilOptionNoPanic(t *testing.T) {
 
 	readKeyEvent(t, f, term, tcell.KeyUp)
 	readKeyEvent(t, f, term, tcell.KeyPgUp)
+}
+
+func TestOnCursor_overscrollAdvancesAfterAppend(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c", "d"}
+	cases := []struct {
+		name      string
+		prompt    promptPosition
+		towardEnd tcell.Key
+	}{
+		{name: "prompt bottom Up", prompt: PromptPositionBottom, towardEnd: tcell.KeyUp},
+		{name: "prompt top Down", prompt: PromptPositionTop, towardEnd: tcell.KeyDown},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.promptPosition = tc.prompt
+			f, term := initTestFinderTerm(t, items, opt)
+
+			end := len(items) - 1
+			f.stateMu.Lock()
+			f.state.y = end
+			f.state.cursorY = end
+			f.stateMu.Unlock()
+
+			readKeyEvent(t, f, term, tc.towardEnd)
+
+			f.stateMu.RLock()
+			if f.pendingCursorAdvance <= 0 {
+				t.Fatalf("pendingCursorAdvance = %d, want > 0", f.pendingCursorAdvance)
+			}
+			if f.pendingAdvanceAtCount != len(items) {
+				t.Fatalf("pendingAdvanceAtCount = %d, want %d", f.pendingAdvanceAtCount, len(items))
+			}
+			yBefore := f.state.y
+			f.stateMu.RUnlock()
+
+			grown := []string{"a", "b", "c", "d", "e", "f"}
+			f.updateItems(grown, allMatchedFor(grown))
+			f.filter()
+
+			f.stateMu.RLock()
+			defer f.stateMu.RUnlock()
+			if f.state.y != yBefore+1 {
+				t.Fatalf("y = %d, want %d after append", f.state.y, yBefore+1)
+			}
+			if f.pendingCursorAdvance != 0 || f.pendingAdvanceAtCount != 0 {
+				t.Fatalf("pending = %d/%d, want 0/0", f.pendingCursorAdvance, f.pendingAdvanceAtCount)
+			}
+		})
+	}
+}
+
+func TestOnCursor_landOnLastDoesNotQueueAdvance(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c", "d"}
+	opt := defaultOption
+	f, term := initTestFinderTerm(t, items, opt)
+
+	f.stateMu.Lock()
+	f.state.y = len(items) - 2
+	f.state.cursorY = len(items) - 2
+	f.stateMu.Unlock()
+
+	readKeyEvent(t, f, term, tcell.KeyUp)
+
+	f.stateMu.RLock()
+	defer f.stateMu.RUnlock()
+	if f.state.y != len(items)-1 {
+		t.Fatalf("y = %d, want %d", f.state.y, len(items)-1)
+	}
+	if f.pendingCursorAdvance != 0 {
+		t.Fatalf("pendingCursorAdvance = %d, want 0 on land", f.pendingCursorAdvance)
+	}
 }
 
 func TestUpdateItems_preservesMatched(t *testing.T) {

@@ -25,7 +25,7 @@ type opt struct {
 	selectOne           bool
 	preselected         func(i int) bool
 	onFilter            func(query string, matchCount int)
-	onCursor            func(query string, cursorIndex, matchCount int)
+	onCursor            func(query string, cursorIndex, matchCount int, moved bool)
 }
 
 type mode int
@@ -248,12 +248,14 @@ func WithOnFilter(f func(query string, matchCount int)) Option {
 }
 
 // WithOnCursor calls f after the selection cursor moves - arrow, page, or Tab step.
+// moved is false when the matched index did not change - including presses past either bound.
+// Callers that paginate on overscroll should require moved=false and cursor at matchCount-1.
 // f runs on the event goroutine after stateMu is released.
 // f must not take finder locks, must not block, and must not do IO.
 // f must not call Find or FindMulti or otherwise re-enter the finder.
 // Safe to signal a buffered channel with a non-blocking send.
 // See WithHotReloadLock for lock order across hot-reload and filter.
-func WithOnCursor(f func(query string, cursorIndex, matchCount int)) Option {
+func WithOnCursor(f func(query string, cursorIndex, matchCount int, moved bool)) Option {
 	return func(o *opt) {
 		o.onCursor = f
 	}
