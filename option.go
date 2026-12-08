@@ -236,7 +236,7 @@ func WithOnFilter(f func(query string, matchCount int)) Option {
 	}
 }
 
-// WithOnCursor calls f after the selection cursor moves - arrow, page, or Tab step.
+// WithOnCursor calls f after the selection cursor moves - arrow or page.
 // moved is false when the matched index did not change; including presses past either bound.
 // For overscroll pagination; require moved is false and cursor at matchCount-1.
 // f runs after finder locks are released.

@@ -388,7 +388,8 @@ func TestOnCursor_typingDoesNotFire(t *testing.T) {
 	assertOnCursorCalls(t, mu, calls, 0)
 }
 
-func TestOnCursor_tabStepFires(t *testing.T) {
+// Tab toggles the pin and leaves y/cursorY alone, so OnCursor must not run.
+func TestReadKey_tabPins(t *testing.T) {
 	t.Parallel()
 
 	items := []string{"a", "b", "c"}
@@ -404,16 +405,17 @@ func TestOnCursor_tabStepFires(t *testing.T) {
 
 	readKeyEvent(t, f, term, tcell.KeyTab)
 
-	got := assertOnCursorCalls(t, mu, calls, 1)[0]
-	assertOnCursorPayload(t, got, "", 1, len(items), true)
-
-	f.stateMu.Lock()
-	f.state.y = 0
-	f.state.cursorY = 0
-	f.stateMu.Unlock()
-
-	readKeyEvent(t, f, term, tcell.KeyTab)
-	assertOnCursorCalls(t, mu, calls, 1)
+	f.stateMu.RLock()
+	y, cy := f.state.y, f.state.cursorY
+	_, pinned := f.state.selection[2]
+	f.stateMu.RUnlock()
+	if y != 2 || cy != 2 {
+		t.Fatalf("y/cursorY=%d/%d, want 2/2", y, cy)
+	}
+	if !pinned {
+		t.Fatal("expected current item pinned after Tab")
+	}
+	assertOnCursorCalls(t, mu, calls, 0)
 }
 
 func TestReadKey_multiEmptyMatched(t *testing.T) {

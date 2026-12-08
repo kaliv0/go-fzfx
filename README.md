@@ -145,7 +145,7 @@ These run after unlock on the filter or event goroutine. They should stay light 
 fzfx.WithOnFilter(func(query string, matchCount int) { /* after each filter */ })
 
 fzfx.WithOnCursor(func(query string, cursorIndex, matchCount int, moved bool) {
-    // after arrow, page, or Tab moved is false at the bounds, including overscroll
+    // after arrow or page; moved is false at the bounds, including overscroll
 })
 ```
 

@@ -837,18 +837,31 @@ func TestFindMulti(t *testing.T) {
 		"select two items with another order": {events: keys([]input{
 			{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone},
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+			{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 		}...), expected: []int{1, 0}},
 		"toggle": {events: keys([]input{
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 		}...), expected: []int{0}},
-		"prompt top tab toward near-prompt": {
+		"tab stays on pinned item": {
 			opts: []Option{WithPromptPosition(PromptPositionTop)},
 			events: keys([]input{
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+			}...),
+			// Second Tab unpins the same row; Enter falls back to the cursor item.
+			expected: []int{2},
+		},
+		"tab pin then arrow select another": {
+			opts: []Option{WithPromptPosition(PromptPositionTop)},
+			events: keys([]input{
+				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
+				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
+				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
+				{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone},
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			}...),
 			expected: []int{2, 1},

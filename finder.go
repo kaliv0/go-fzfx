@@ -403,19 +403,6 @@ func (f *finder) readKey(ctx context.Context) error {
 			f.state.selection[idx] = f.state.selectionIdx
 			f.state.selectionIdx++
 		}
-		// Tab always steps toward near-prompt matched index, not screen direction.
-		prevY, prevCursorY := f.state.y, f.state.cursorY
-		if f.state.y > 0 {
-			f.state.y--
-		}
-		if f.state.cursorY > 0 {
-			f.state.cursorY--
-		}
-		if f.state.y != prevY || f.state.cursorY != prevCursorY {
-			f.pendingCursorAdvance = 0
-			f.pendingAdvanceAtCount = 0
-			snapCursor(f.state.y != prevY)
-		}
 	case tcell.KeyRune:
 		if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
 			return nil
