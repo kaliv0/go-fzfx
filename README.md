@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/fzf.jpeg" alt="fzf" width="40%"/>
+  <img src="assets/fzf.jpeg" alt="fzf" width="45%"/>
 </p>
 
 # go-fzfx
@@ -14,7 +14,7 @@ import "github.com/kaliv0/go-fzfx"
 ```
 
 <p align="center">
-  <img src="assets/demo.png" alt="demo" width="70%"/>
+  <img src="assets/demo.png" alt="demo" width="75%"/>
 </p>
 
 ## Install
@@ -172,5 +172,5 @@ fzfx.WithOnCursor(func(query string, cursorIndex, matchCount int, moved bool) {
 For a full app built on `fzfx`, see [Homie](https://github.com/kaliv0/homie).
 
 <p align="center">
-  <img src="assets/sherlock.jpeg" alt="Sherlock" width="40%"/>
+  <img src="assets/sherlock.jpeg" alt="Sherlock" width="45%"/>
 </p>
