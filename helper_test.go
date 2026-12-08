@@ -12,13 +12,13 @@ func New() *finder {
 	return &finder{}
 }
 
-func NewWithMockedTerminal() (*finder, *TerminalMock) {
+func NewWithMockedTerminal() (*finder, *terminalMock) {
 	f := New()
-	m := f.UseMockedTerminal()
+	m := f.useMockedTerminal()
 	f.termEventsChan = m.EventQ()
 
 	w, h := 60, 10 // A normally value.
-	m.SetSize(w, h)
+	m.setSize(w, h)
 	return f, m
 }
 
@@ -523,9 +523,9 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 			}
 
 			if c.resizeFrom > 0 {
-				term.SetSize(c.resizeFrom, 10)
+				term.setSize(c.resizeFrom, 10)
 			} else {
-				term.SetSize(c.termWidth, 10)
+				term.setSize(c.termWidth, 10)
 			}
 
 			f.stateMu.Lock()
@@ -536,10 +536,10 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 
 			switch {
 			case c.keyRune != 0:
-				term.SetEvents(tcell.NewEventKey(tcell.KeyRune, string(c.keyRune), tcell.ModNone))
+				term.setEvents(tcell.NewEventKey(tcell.KeyRune, string(c.keyRune), tcell.ModNone))
 			case c.resizeTo > 0:
-				term.SetSize(c.resizeTo, 10)
-				term.PushEvent(tcell.NewEventResize(c.resizeTo, 10))
+				term.setSize(c.resizeTo, 10)
+				term.pushEvent(tcell.NewEventResize(c.resizeTo, 10))
 			default:
 				t.Fatal("case needs keyRune or resizeTo")
 			}

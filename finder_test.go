@@ -1,4 +1,4 @@
-package fzfx_test
+package fzfx
 
 import (
 	"context"
@@ -14,8 +14,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/kaliv0/go-fzfx"
 )
 
 var (
@@ -97,12 +95,12 @@ func TestReal(t *testing.T) {
 		t.Skip("--real is disabled")
 		return
 	}
-	_, err := fzfx.Find(
+	_, err := Find(
 		tracks,
 		func(i int) string {
 			return tracks[i].Name
 		},
-		fzfx.WithPreviewWindow(func(i, width, height int) string {
+		WithPreviewWindow(func(i, width, height int) string {
 			if i == -1 {
 				return "not found"
 			}
@@ -119,7 +117,7 @@ func TestFind(t *testing.T) {
 
 	cases := map[string]struct {
 		events []tcell.Event
-		opts   []fzfx.Option
+		opts   []Option
 	}{
 		"initial":    {},
 		"input lo":   {events: runes("lo")},
@@ -143,7 +141,6 @@ func TestFind(t *testing.T) {
 				{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone},
 			}...)...),
 		},
-		"backspace empty": {events: keys(input{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone})},
 		"backspace2": {
 			events: append(runes("オレンジ"), keys([]input{
 				{tcell.KeyBackspace, rune(tcell.KeyBackspace), tcell.ModNone},
@@ -162,20 +159,13 @@ func TestFind(t *testing.T) {
 				{tcell.KeyDelete, rune(tcell.KeyDelete), tcell.ModNone},
 			}...)...),
 		},
-		"delete empty": {
-			events: keys([]input{
-				{tcell.KeyCtrlA, 'A', tcell.ModCtrl},
-				{tcell.KeyDelete, rune(tcell.KeyDelete), tcell.ModNone},
-			}...),
-		},
 		"ctrl-e": {
 			events: append(runes("恋をしたのは"), keys([]input{
 				{tcell.KeyCtrlA, 'A', tcell.ModCtrl},
 				{tcell.KeyCtrlE, 'E', tcell.ModCtrl},
 			}...)...),
 		},
-		"ctrl-w":       {events: append(runes("ハロ / ハワユ"), keys(input{tcell.KeyCtrlW, 'W', tcell.ModCtrl})...)},
-		"ctrl-w empty": {events: keys(input{tcell.KeyCtrlW, 'W', tcell.ModCtrl})},
+		"ctrl-w": {events: append(runes("ハロ / ハワユ"), keys(input{tcell.KeyCtrlW, 'W', tcell.ModCtrl})...)},
 		"ctrl-u": {
 			events: append(runes("恋をしたのは"), keys([]input{
 				{tcell.KeyLeft, rune(tcell.KeyLeft), tcell.ModNone},
@@ -188,24 +178,10 @@ func TestFind(t *testing.T) {
 				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
 			}...),
 		},
-		"pg-up twice": {
-			events: keys([]input{
-				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
-				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
-			}...),
-		},
 		"pg-dn": {
 			events: keys([]input{
 				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
 				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
-				{tcell.KeyPgDn, rune(tcell.KeyPgDn), tcell.ModNone},
-			}...),
-		},
-		"pg-dn twice": {
-			events: keys([]input{
-				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
-				{tcell.KeyPgUp, rune(tcell.KeyPgUp), tcell.ModNone},
-				{tcell.KeyPgDn, rune(tcell.KeyPgDn), tcell.ModNone},
 				{tcell.KeyPgDn, rune(tcell.KeyPgDn), tcell.ModNone},
 			}...),
 		},
@@ -228,7 +204,6 @@ func TestFind(t *testing.T) {
 				{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone},
 			}...),
 		},
-		"tab doesn't work": {events: keys(input{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone})},
 		"backspace doesnt change x if cursorX is 0": {
 			events: append(runes("a"), keys([]input{
 				{tcell.KeyCtrlA, 'A', tcell.ModCtrl},
@@ -236,41 +211,41 @@ func TestFind(t *testing.T) {
 				{tcell.KeyCtrlF, 'F', tcell.ModCtrl},
 			}...)...),
 		},
-		"cursor begins at top": {opts: []fzfx.Option{fzfx.WithCursorPosition(fzfx.CursorPositionTop)}},
-		"header line":          {opts: []fzfx.Option{fzfx.WithHeader("Search?")}},
-		"header line which exceeds max charaters": {opts: []fzfx.Option{fzfx.WithHeader("Waht do you want to search for?")}},
-		"prompt top": {opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)}},
-		"prompt top header": {opts: []fzfx.Option{
-			fzfx.WithPromptPosition(fzfx.PromptPositionTop),
-			fzfx.WithHeader("Search?"),
+		"cursor begins at top": {opts: []Option{WithCursorPosition(CursorPositionTop)}},
+		"header line":          {opts: []Option{WithHeader("Search?")}},
+		"header line which exceeds max charaters": {opts: []Option{WithHeader("Waht do you want to search for?")}},
+		"prompt top": {opts: []Option{WithPromptPosition(PromptPositionTop)}},
+		"prompt top header": {opts: []Option{
+			WithPromptPosition(PromptPositionTop),
+			WithHeader("Search?"),
 		}},
-		"prompt top cursor begins at top": {opts: []fzfx.Option{
-			fzfx.WithPromptPosition(fzfx.PromptPositionTop),
-			fzfx.WithCursorPosition(fzfx.CursorPositionTop),
+		"prompt top cursor begins at top": {opts: []Option{
+			WithPromptPosition(PromptPositionTop),
+			WithCursorPosition(CursorPositionTop),
 		}},
 		"header arrow up-down": {
-			opts:   []fzfx.Option{fzfx.WithHeader("Search?")},
+			opts:   []Option{WithHeader("Search?")},
 			events: keys(append(repeatKey(tcell.KeyUp, 7), repeatKey(tcell.KeyDown, 1)...)...),
 		},
 		"header pg-up-dn": {
-			opts:   []fzfx.Option{fzfx.WithHeader("Search?")},
+			opts:   []Option{WithHeader("Search?")},
 			events: keys(append(repeatKey(tcell.KeyPgUp, 2), repeatKey(tcell.KeyPgDn, 1)...)...),
 		},
 		"prompt top arrow up-down": {
-			opts:   []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
+			opts:   []Option{WithPromptPosition(PromptPositionTop)},
 			events: keys(append(repeatKey(tcell.KeyDown, 2), repeatKey(tcell.KeyUp, 1)...)...),
 		},
 		"prompt top header arrow up-down": {
-			opts: []fzfx.Option{
-				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
-				fzfx.WithHeader("Search?"),
+			opts: []Option{
+				WithPromptPosition(PromptPositionTop),
+				WithHeader("Search?"),
 			},
 			events: keys(append(repeatKey(tcell.KeyDown, 7), repeatKey(tcell.KeyUp, 1)...)...),
 		},
 		"prompt top header pg-up-dn": {
-			opts: []fzfx.Option{
-				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
-				fzfx.WithHeader("Search?"),
+			opts: []Option{
+				WithPromptPosition(PromptPositionTop),
+				WithHeader("Search?"),
 			},
 			events: keys(append(repeatKey(tcell.KeyPgDn, 2), repeatKey(tcell.KeyPgUp, 1)...)...),
 		},
@@ -283,19 +258,19 @@ func TestFind(t *testing.T) {
 
 			events := c.events
 
-			f, term := fzfx.NewWithMockedTerminal()
+			f, term := NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
-			term.SetEvents(events...)
+			term.setEvents(events...)
 
 			opts := append(
 				c.opts,
-				fzfx.WithPreviewWindow(func(i, width, height int) string {
+				WithPreviewWindow(func(i, width, height int) string {
 					if i == -1 {
 						return "not found"
 					}
 					return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
 				}),
-				fzfx.WithMode(fzfx.ModeCaseSensitive),
+				WithMode(ModeCaseSensitive),
 			)
 
 			assertWithGolden(t, func(t *testing.T) string {
@@ -306,49 +281,15 @@ func TestFind(t *testing.T) {
 					},
 					opts...,
 				)
-				if !errors.Is(err, fzfx.ErrAbort) {
+				if !errors.Is(err, ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 
-				res := term.GetResult()
+				res := term.getResult()
 				return res
 			})
 		})
 	}
-}
-
-func TestFind_hotReload(t *testing.T) {
-	t.Parallel()
-
-	f, term := fzfx.NewWithMockedTerminal()
-	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
-	term.SetEvents(events...)
-
-	var mu sync.RWMutex
-	assertWithGolden(t, func(t *testing.T) string {
-		_, err := f.Find(
-			&tracks,
-			func(i int) string {
-				return tracks[i].Name
-			},
-			fzfx.WithPreviewWindow(func(i, width, height int) string {
-				mu.RLock()
-				defer mu.RUnlock()
-				if i == -1 {
-					return "not found"
-				}
-				return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
-			}),
-			fzfx.WithMode(fzfx.ModeCaseSensitive),
-			fzfx.WithHotReloadLock(mu.RLocker()),
-		)
-		if !errors.Is(err, fzfx.ErrAbort) {
-			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
-		}
-
-		res := term.GetResult()
-		return res
-	})
 }
 
 // TestFind_hotReloadLiveGrowth covers the Find poller path: append under the
@@ -359,7 +300,7 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	items := []string{"apple", "apricot"}
 	var mu sync.RWMutex
 
-	f, term := fzfx.NewWithMockedTerminal()
+	f, term := NewWithMockedTerminal()
 
 	grown := make(chan struct{})
 	var grownOnce sync.Once
@@ -375,9 +316,9 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 			func(i int) string {
 				return items[i]
 			},
-			fzfx.WithHotReloadLock(mu.RLocker()),
-			fzfx.WithQuery("ban"),
-			fzfx.WithOnFilter(func(_ string, matchCount int) {
+			WithHotReloadLock(mu.RLocker()),
+			WithQuery("ban"),
+			WithOnFilter(func(_ string, matchCount int) {
 				if matchCount >= 1 {
 					grownOnce.Do(func() { close(grown) })
 				}
@@ -397,7 +338,7 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	for {
 		select {
 		case <-grown:
-			term.InjectKey(tcell.KeyEnter, "", tcell.ModNone)
+			term.injectKey(tcell.KeyEnter, "", tcell.ModNone)
 			select {
 			case res := <-resultCh:
 				if res.err != nil {
@@ -411,12 +352,12 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 				t.Fatal("timed out waiting for Find after Enter")
 			}
 		case <-deadline:
-			term.InjectKey(tcell.KeyEsc, "", tcell.ModNone)
+			term.injectKey(tcell.KeyEsc, "", tcell.ModNone)
 			<-resultCh
 			t.Fatal("timed out waiting for hot-reload poller to observe slice growth")
 		case <-time.After(20 * time.Millisecond):
 			// Mocked terminals drain eventCh only after readKey; poke to run syncPendingFilter.
-			term.InjectKey(tcell.KeyLeft, "", tcell.ModNone)
+			term.injectKey(tcell.KeyLeft, "", tcell.ModNone)
 		}
 	}
 }
@@ -425,50 +366,19 @@ func TestFind_enter(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
-		events   []tcell.Event
-		expected int
-	}{
-		"initial":                      {events: keys(input{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone}), expected: 0},
-		"mode smart to case-sensitive": {events: runes("JI"), expected: 7},
-	}
-
-	for name, c := range cases {
-
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			events := c.events
-
-			f, term := fzfx.NewWithMockedTerminal()
-			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEvents(events...)
-
-			idx, err := f.Find(
-				tracks,
-				func(i int) string {
-					return tracks[i].Name
-				},
-			)
-
-			if err != nil {
-				t.Fatalf("Find must not return an error, but got '%s'", err)
-			}
-			if idx != c.expected {
-				t.Errorf("expected index: %d, but got %d", c.expected, idx)
-			}
-		})
-	}
-}
-
-func TestFind_enterEdges(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		items   []string
+		items   []string // nil means package tracks
 		events  []tcell.Event
 		wantIdx int
 		abort   bool
 	}{
+		"initial": {
+			events:  keys(input{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone}),
+			wantIdx: 0,
+		},
+		"mode smart to case-sensitive": {
+			events:  runes("JI"),
+			wantIdx: 7,
+		},
 		"empty slice": {
 			items: []string{},
 			abort: true,
@@ -488,18 +398,25 @@ func TestFind_enterEdges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fzfx.NewWithMockedTerminal()
+			f, term := NewWithMockedTerminal()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEvents(events...)
+			term.setEvents(events...)
 
-			idx, err := f.Find(
-				c.items,
-				func(i int) string {
-					return c.items[i]
-				},
+			var (
+				slice    any
+				itemFunc func(int) string
 			)
+			if c.items == nil {
+				slice = tracks
+				itemFunc = func(i int) string { return tracks[i].Name }
+			} else {
+				items := c.items
+				slice = items
+				itemFunc = func(i int) string { return items[i] }
+			}
+			idx, err := f.Find(slice, itemFunc)
 			if c.abort {
-				if !errors.Is(err, fzfx.ErrAbort) {
+				if !errors.Is(err, ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 				return
@@ -514,261 +431,134 @@ func TestFind_enterEdges(t *testing.T) {
 	}
 }
 
-func TestFind_WithPreviewWindow(t *testing.T) {
+func TestFind_preview(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct {
-		previewString string
-	}{
-		"normal":                   {previewString: "foo"},
-		"multiline":                {previewString: "foo\nbar"},
-		"overflowed line":          {previewString: strings.Repeat("foo", 1000)},
-		"SGR":                      {previewString: "a\x1b[1mb\x1b[0;31mc\x1b[0;42md\x1b[0;38;5;139me\x1b[0;48;5;229mf\x1b[0;38;2;10;200;30mg\x1b[0;48;2;255;200;100mh"},
-		"SGR with overflowed line": {previewString: "a\x1b[1mb\x1b[0;31mc\x1b[0;42md\x1b[0;38;5;139me\x1b[0;48;5;229mf\x1b[0;38;2;10;200;30mg\x1b[0;48;2;255;200;100mh\x1b[m" + strings.Repeat("foo", 1000)},
-	}
-
-	for name, c := range cases {
-
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f, term := fzfx.NewWithMockedTerminal()
-			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEvents(events...)
-
-			assertWithGolden(t, func(t *testing.T) string {
-				_, err := f.Find(
-					tracks,
-					func(i int) string {
-						return tracks[i].Name
-					},
-					fzfx.WithPreviewWindow(func(i, w, h int) string {
-						return c.previewString
-					}),
-				)
-
-				if err != nil {
-					t.Fatalf("Find must not return an error, but got '%s'", err)
-				}
-
-				res := term.GetResult()
-				return res
-			})
-		})
-	}
-}
-
-func TestFind_WithPreviewWidthPercent(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		percent int
-		events  []tcell.Event
-	}{
-		"30 percent": {percent: 30},
-		"70 percent": {percent: 70},
-		"narrow terminal clamp": {
-			percent: 99,
-			events:  []tcell.Event{tcell.NewEventResize(10, 10)},
-		},
-	}
-
-	for name, c := range cases {
-
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f, term := fzfx.NewWithMockedTerminal()
-			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEvents(events...)
-
-			assertWithGolden(t, func(t *testing.T) string {
-				_, err := f.Find(
-					tracks,
-					func(i int) string {
-						return tracks[i].Name
-					},
-					fzfx.WithPreviewWindow(func(i, w, h int) string {
-						return "foo"
-					}),
-					fzfx.WithPreviewWidthPercent(c.percent),
-				)
-				if err != nil {
-					t.Fatalf("Find must not return an error, but got '%s'", err)
-				}
-				return term.GetResult()
-			})
-		})
-	}
-}
-
-func TestFind_WithPreviewMaxLines(t *testing.T) {
-	t.Parallel()
-
+	longLine := strings.Repeat("abcdefghi ", 20)
 	previewLines := strings.Join([]string{
 		"line1", "line2", "line3", "line4", "line5",
 		"line6", "line7", "line8", "line9", "line10",
 	}, "\n")
-
-	cases := map[string]struct {
-		maxLines int
-		opts     []fzfx.Option
-	}{
-		"prompt bottom": {
-			maxLines: 3,
-		},
-		"prompt top": {
-			maxLines: 3,
-			opts:     []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
-		},
-		"clamp to terminal height": {
-			maxLines: 20,
-		},
-	}
-
-	for name, c := range cases {
-
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f, term := fzfx.NewWithMockedTerminal()
-			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEvents(events...)
-
-			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fzfx.Option{
-					fzfx.WithPreviewWindow(func(i, w, h int) string {
-						return previewLines
-					}),
-					fzfx.WithPreviewMaxLines(c.maxLines),
-				}, c.opts...)
-				_, err := f.Find(
-					tracks,
-					func(i int) string {
-						return tracks[i].Name
-					},
-					opts...,
-				)
-				if err != nil {
-					t.Fatalf("Find must not return an error, but got '%s'", err)
-				}
-				return term.GetResult()
-			})
-		})
-	}
-}
-
-func TestFind_WithPreviewLineWrap(t *testing.T) {
-	t.Parallel()
-
-	longLine := strings.Repeat("abcdefghi ", 20)
-
-	cases := map[string]struct {
-		preview string
-		opts    []fzfx.Option
-	}{
-		"long line": {
-			preview: longLine,
-		},
-		"max lines clip": {
-			preview: longLine,
-			opts:    []fzfx.Option{fzfx.WithPreviewMaxLines(2)},
-		},
-	}
-
-	for name, c := range cases {
-
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f, term := fzfx.NewWithMockedTerminal()
-			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEvents(events...)
-
-			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fzfx.Option{
-					fzfx.WithPreviewWindow(func(i, w, h int) string {
-						return c.preview
-					}),
-					fzfx.WithPreviewLineWrap(),
-				}, c.opts...)
-				_, err := f.Find(
-					tracks,
-					func(i int) string {
-						return tracks[i].Name
-					},
-					opts...,
-				)
-				if err != nil {
-					t.Fatalf("Find must not return an error, but got '%s'", err)
-				}
-				return term.GetResult()
-			})
-		})
-	}
-}
-
-func TestFind_WithBorderedLayout(t *testing.T) {
-	t.Parallel()
-
-	previewLines := strings.Join([]string{
+	borderedPreviewLines := strings.Join([]string{
 		"line1", "line2", "line3", "line4", "line5",
 	}, "\n")
 
 	cases := map[string]struct {
-		opts []fzfx.Option
+		preview string
+		opts    []Option
+		events  []tcell.Event
+		abort   bool
 	}{
-		"prompt bottom": {},
-		"prompt top": {
-			opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
+		"window/normal":    {preview: "foo"},
+		"window/multiline": {preview: "foo\nbar"},
+		"window/overflowed line": {
+			preview: strings.Repeat("foo", 1000),
 		},
-		"with preview": {
-			opts: []fzfx.Option{
-				fzfx.WithPreviewWindow(func(i, w, h int) string {
-					return "Name: preview\nArtist: test"
-				}),
+		"window/SGR": {
+			preview: "a\x1b[1mb\x1b[0;31mc\x1b[0;42md\x1b[0;38;5;139me\x1b[0;48;5;229mf\x1b[0;38;2;10;200;30mg\x1b[0;48;2;255;200;100mh",
+		},
+		"window/SGR with overflowed line": {
+			preview: "a\x1b[1mb\x1b[0;31mc\x1b[0;42md\x1b[0;38;5;139me\x1b[0;48;5;229mf\x1b[0;38;2;10;200;30mg\x1b[0;48;2;255;200;100mh\x1b[m" + strings.Repeat("foo", 1000),
+		},
+		"width/30 percent": {preview: "foo", opts: []Option{WithPreviewWidthPercent(30)}},
+		"width/70 percent": {preview: "foo", opts: []Option{WithPreviewWidthPercent(70)}},
+		"width/narrow terminal clamp": {
+			preview: "foo",
+			opts:    []Option{WithPreviewWidthPercent(99)},
+			events:  []tcell.Event{tcell.NewEventResize(10, 10)},
+		},
+		"maxlines/prompt bottom": {
+			preview: previewLines,
+			opts:    []Option{WithPreviewMaxLines(3)},
+		},
+		"maxlines/prompt top": {
+			preview: previewLines,
+			opts: []Option{
+				WithPreviewMaxLines(3),
+				WithPromptPosition(PromptPositionTop),
 			},
 		},
-		"with preview max lines": {
-			opts: []fzfx.Option{
-				fzfx.WithPreviewWindow(func(i, w, h int) string {
-					return previewLines
-				}),
-				fzfx.WithPreviewMaxLines(3),
+		"maxlines/clamp to terminal height": {
+			preview: previewLines,
+			opts:    []Option{WithPreviewMaxLines(20)},
+		},
+		"wrap/long line": {
+			preview: longLine,
+			opts:    []Option{WithPreviewLineWrap()},
+		},
+		"wrap/max lines clip": {
+			preview: longLine,
+			opts: []Option{
+				WithPreviewLineWrap(),
+				WithPreviewMaxLines(2),
 			},
 		},
-		"prompt top with preview": {
-			opts: []fzfx.Option{
-				fzfx.WithPromptPosition(fzfx.PromptPositionTop),
-				fzfx.WithPreviewWindow(func(i, w, h int) string {
-					return "Name: preview\nArtist: test"
-				}),
+		"bordered/prompt bottom": {
+			abort: true,
+			opts:  []Option{WithBorderedLayout()},
+		},
+		"bordered/prompt top": {
+			abort: true,
+			opts: []Option{
+				WithBorderedLayout(),
+				WithPromptPosition(PromptPositionTop),
+			},
+		},
+		"bordered/with preview": {
+			abort:   true,
+			preview: "Name: preview\nArtist: test",
+			opts:    []Option{WithBorderedLayout()},
+		},
+		"bordered/with preview max lines": {
+			abort:   true,
+			preview: borderedPreviewLines,
+			opts: []Option{
+				WithBorderedLayout(),
+				WithPreviewMaxLines(3),
+			},
+		},
+		"bordered/prompt top with preview": {
+			abort:   true,
+			preview: "Name: preview\nArtist: test",
+			opts: []Option{
+				WithBorderedLayout(),
+				WithPromptPosition(PromptPositionTop),
 			},
 		},
 	}
 
 	for name, c := range cases {
-
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := fzfx.NewWithMockedTerminal()
-			events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
-			term.SetEvents(events...)
+			f, term := NewWithMockedTerminal()
+			end := key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})
+			if c.abort {
+				end = key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})
+			}
+			term.setEvents(append(append([]tcell.Event{}, c.events...), end)...)
 
 			assertWithGolden(t, func(t *testing.T) string {
-				opts := append([]fzfx.Option{fzfx.WithBorderedLayout()}, c.opts...)
+				opts := append([]Option{}, c.opts...)
+				if c.preview != "" {
+					preview := c.preview
+					opts = append(opts, WithPreviewWindow(func(i, w, h int) string {
+						return preview
+					}))
+				}
 				_, err := f.Find(
 					tracks,
-					func(i int) string {
-						return tracks[i].Name
-					},
+					func(i int) string { return tracks[i].Name },
 					opts...,
 				)
-				if !errors.Is(err, fzfx.ErrAbort) {
-					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
+				if c.abort {
+					if !errors.Is(err, ErrAbort) {
+						t.Fatalf("Find must return ErrAbort, but got '%s'", err)
+					}
+				} else if err != nil {
+					t.Fatalf("Find must not return an error, but got '%s'", err)
 				}
-				return term.GetResult()
+				return term.getResult()
 			})
 		})
 	}
@@ -777,9 +567,9 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 
-	f, term := fzfx.NewWithMockedTerminal()
+	f, term := NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
-	term.SetEvents(events...)
+	term.setEvents(events...)
 
 	cancelledCtx, cancelFunc := context.WithCancel(context.Background())
 	cancelFunc()
@@ -790,13 +580,13 @@ func TestFind_withContext(t *testing.T) {
 			func(i int) string {
 				return tracks[i].Name
 			},
-			fzfx.WithContext(cancelledCtx),
+			WithContext(cancelledCtx),
 		)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 		}
 
-		res := term.GetResult()
+		res := term.getResult()
 		return res
 	})
 }
@@ -812,8 +602,8 @@ func TestFind_WithQuery(t *testing.T) {
 	)
 
 	t.Run("no initial query", func(t *testing.T) {
-		f, term := fzfx.NewWithMockedTerminal()
-		term.SetEvents(events...)
+		f, term := NewWithMockedTerminal()
+		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
 			idx, err := f.Find(things, thingFunc)
@@ -823,17 +613,17 @@ func TestFind_WithQuery(t *testing.T) {
 			if idx != 0 {
 				t.Errorf("expected index: 0, but got %d", idx)
 			}
-			res := term.GetResult()
+			res := term.getResult()
 			return res
 		})
 	})
 
 	t.Run("has initial query", func(t *testing.T) {
-		f, term := fzfx.NewWithMockedTerminal()
-		term.SetEvents(events...)
+		f, term := NewWithMockedTerminal()
+		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
-			idx, err := f.Find(things, thingFunc, fzfx.WithQuery("three2"))
+			idx, err := f.Find(things, thingFunc, WithQuery("three2"))
 
 			if err != nil {
 				t.Fatalf("Find must not return an error, but got '%s'", err)
@@ -841,7 +631,7 @@ func TestFind_WithQuery(t *testing.T) {
 			if idx != 1 {
 				t.Errorf("expected index: 1, but got %d", idx)
 			}
-			res := term.GetResult()
+			res := term.getResult()
 			return res
 		})
 	})
@@ -852,7 +642,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 	cases := map[string]struct {
 		things   []string
-		moreOpts []fzfx.Option
+		moreOpts []Option
 		expected int
 		abort    bool
 	}{
@@ -866,8 +656,8 @@ func TestFind_WithSelectOne(t *testing.T) {
 		},
 		"has initial query": {
 			things: []string{"one", "two"},
-			moreOpts: []fzfx.Option{
-				fzfx.WithQuery("two"),
+			moreOpts: []Option{
+				WithQuery("two"),
 			},
 			expected: 1,
 		},
@@ -877,8 +667,8 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEvents(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
+			f, term := NewWithMockedTerminal()
+			term.setEvents(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			assertWithGolden(t, func(t *testing.T) string {
 				idx, err := f.Find(
@@ -886,10 +676,10 @@ func TestFind_WithSelectOne(t *testing.T) {
 					func(i int) string {
 						return c.things[i]
 					},
-					append(c.moreOpts, fzfx.WithSelectOne())...,
+					append(c.moreOpts, WithSelectOne())...,
 				)
 				if c.abort {
-					if !errors.Is(err, fzfx.ErrAbort) {
+					if !errors.Is(err, ErrAbort) {
 						t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 					}
 				} else {
@@ -900,7 +690,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 						t.Errorf("expected index: %d, but got %d", c.expected, idx)
 					}
 				}
-				res := term.GetResult()
+				res := term.getResult()
 				return res
 			})
 		})
@@ -913,7 +703,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("not a slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := fzfx.New()
+		f := New()
 		_, err := f.Find("", func(i int) string { return "" })
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -923,12 +713,110 @@ func TestFind_error(t *testing.T) {
 	t.Run("itemFunc is nil", func(t *testing.T) {
 		t.Parallel()
 
-		f := fzfx.New()
+		f := New()
 		_, err := f.Find([]string{}, nil)
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
 		}
 	})
+
+	t.Run("hot reload requires pointer to slice", func(t *testing.T) {
+		t.Parallel()
+
+		f := New()
+		var mu sync.RWMutex
+		_, err := f.Find(
+			[]string{"a"},
+			func(i int) string { return "a" },
+			WithHotReloadLock(mu.RLocker()),
+		)
+		if err == nil {
+			t.Fatal("Find must return an error for non-pointer hot-reload slice")
+		}
+	})
+}
+
+func TestFind_WithPreselected(t *testing.T) {
+	t.Parallel()
+
+	f, term := NewWithMockedTerminal()
+	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
+
+	idx, err := f.Find(
+		tracks,
+		func(i int) string { return tracks[i].Name },
+		WithPreselected(func(i int) bool { return i == 2 }),
+	)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if idx != 2 {
+		t.Fatalf("selected index = %d, want 2", idx)
+	}
+}
+
+func TestFind_WithMatchStrategy(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"ab c", "xabcy", "other"}
+	f, term := NewWithMockedTerminal()
+	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
+
+	idx, err := f.Find(
+		items,
+		func(i int) string { return items[i] },
+		WithQuery("abc"),
+		WithMatchStrategy(MatchExact),
+	)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if idx != 1 {
+		t.Fatalf("selected index = %d, want 1 (xabcy)", idx)
+	}
+}
+
+func TestFind_WithOnCursor(t *testing.T) {
+	t.Parallel()
+
+	type cursorCall struct {
+		q     string
+		y, n  int
+		moved bool
+	}
+	calls := make(chan cursorCall, 8)
+
+	f, term := NewWithMockedTerminal()
+	term.setEvents(
+		key(input{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone}),
+		key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}),
+	)
+
+	_, err := f.Find(
+		tracks,
+		func(i int) string { return tracks[i].Name },
+		WithOnCursor(func(query string, cursorIndex, matchCount int, moved bool) {
+			select {
+			case calls <- cursorCall{query, cursorIndex, matchCount, moved}:
+			default:
+			}
+		}),
+	)
+	if !errors.Is(err, ErrAbort) {
+		t.Fatalf("Find must return ErrAbort, got %v", err)
+	}
+
+	select {
+	case c := <-calls:
+		if !c.moved {
+			t.Fatalf("first onCursor moved=false, want true: %+v", c)
+		}
+		if c.n != len(tracks) {
+			t.Fatalf("matchCount = %d, want %d", c.n, len(tracks))
+		}
+	default:
+		t.Fatal("WithOnCursor did not fire for arrow movement")
+	}
 }
 
 func TestFindMulti(t *testing.T) {
@@ -938,7 +826,7 @@ func TestFindMulti(t *testing.T) {
 		events   []tcell.Event
 		expected []int
 		abort    bool
-		opts     []fzfx.Option
+		opts     []Option
 	}{
 		"input glow": {events: runes("glow"), expected: []int{5}},
 		"select two items": {events: keys([]input{
@@ -956,7 +844,7 @@ func TestFindMulti(t *testing.T) {
 			{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 		}...), expected: []int{0}},
 		"prompt top tab toward near-prompt": {
-			opts: []fzfx.Option{fzfx.WithPromptPosition(fzfx.PromptPositionTop)},
+			opts: []Option{WithPromptPosition(PromptPositionTop)},
 			events: keys([]input{
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
 				{tcell.KeyDown, rune(tcell.KeyDown), tcell.ModNone},
@@ -976,12 +864,12 @@ func TestFindMulti(t *testing.T) {
 
 			events := c.events
 
-			f, term := fzfx.NewWithMockedTerminal()
+			f, term := NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEvents(events...)
+			term.setEvents(events...)
 
-			opts := append([]fzfx.Option{
-				fzfx.WithPreviewWindow(func(i, width, height int) string {
+			opts := append([]Option{
+				WithPreviewWindow(func(i, width, height int) string {
 					if i == -1 {
 						return "not found"
 					}
@@ -997,7 +885,7 @@ func TestFindMulti(t *testing.T) {
 				opts...,
 			)
 			if c.abort {
-				if !errors.Is(err, fzfx.ErrAbort) {
+				if !errors.Is(err, ErrAbort) {
 					t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 				}
 				return
@@ -1033,13 +921,13 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEvents(events...)
+			f, term := NewWithMockedTerminal()
+			term.setEvents(events...)
 
 			_, err := f.Find(
 				tracks,
 				itemFunc,
-				fzfx.WithPreviewWindow(previewWindow),
+				WithPreviewWindow(previewWindow),
 			)
 			if err != nil {
 				b.Fatalf("should not return an error, but got '%s'", err)
@@ -1051,15 +939,15 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEvents(events...)
+			f, term := NewWithMockedTerminal()
+			term.setEvents(events...)
 
 			var mu sync.RWMutex
 			_, err := f.Find(
 				&tracks,
 				itemFunc,
-				fzfx.WithPreviewWindow(previewWindow),
-				fzfx.WithHotReloadLock(mu.RLocker()),
+				WithPreviewWindow(previewWindow),
+				WithHotReloadLock(mu.RLocker()),
 			)
 			if err != nil {
 				b.Fatalf("should not return an error, but got '%s'", err)

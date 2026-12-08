@@ -11,96 +11,81 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// TerminalMock is a mocked terminal for testing.
-// Most users should use it by calling UseMockedTerminal.
-type TerminalMock struct {
+// terminalMock is an in-memory terminal for package tests. Not part of the public API.
+type terminalMock struct {
 	buf      tcell.CellBuffer
 	events   chan tcell.Event
 	cx, cy   int
 	resultMu sync.Mutex
 }
 
-var _ terminal = (*TerminalMock)(nil)
+var _ terminal = (*terminalMock)(nil)
 
-// SetSize changes the pseudo-size of the window.
-// Overlapping cells are kept. The cursor position is reset.
-func (m *TerminalMock) SetSize(w, h int) {
+func (m *terminalMock) setSize(w, h int) {
 	m.buf.Resize(w, h)
 	m.cx, m.cy = -1, -1
 }
 
-// Init resizes the buffer to the default 80x25 simulation size.
-func (m *TerminalMock) Init() error {
+func (m *terminalMock) Init() error {
 	m.buf.Resize(80, 25)
 	m.buf.Fill(' ', tcell.StyleDefault)
 	m.cx, m.cy = -1, -1
 	return nil
 }
 
-// Fini leaves the buffer available for GetResult.
-func (m *TerminalMock) Fini() {}
+func (m *terminalMock) Fini() {}
 
-// Clear fills the buffer with spaces.
-func (m *TerminalMock) Clear() {
+func (m *terminalMock) Clear() {
 	m.buf.Fill(' ', tcell.StyleDefault)
 }
 
-// Put writes a cell via CellBuffer.Put.
-func (m *TerminalMock) Put(x, y int, str string, style tcell.Style) (string, int) {
+func (m *terminalMock) Put(x, y int, str string, style tcell.Style) (string, int) {
 	return m.buf.Put(x, y, str, style)
 }
 
-// Show is a no-op for the in-memory mock.
-func (m *TerminalMock) Show() {}
+func (m *terminalMock) Show() {}
 
-// ShowCursor stores the cursor coordinates for GetResult.
-func (m *TerminalMock) ShowCursor(x, y int) {
+func (m *terminalMock) ShowCursor(x, y int) {
 	m.cx, m.cy = x, y
 }
 
-// Size returns the buffer dimensions.
-func (m *TerminalMock) Size() (int, int) {
+func (m *terminalMock) Size() (int, int) {
 	return m.buf.Size()
 }
 
-// EventQ returns the mock event channel.
-func (m *TerminalMock) EventQ() chan tcell.Event {
+func (m *terminalMock) EventQ() chan tcell.Event {
 	return m.events
 }
 
-// PushEvent sends an event onto EventQ without blocking.
-// Drops the event when the channel is full.
-func (m *TerminalMock) PushEvent(ev tcell.Event) {
+func (m *terminalMock) pushEvent(ev tcell.Event) {
 	select {
 	case m.events <- ev:
 	default:
 	}
 }
 
-// InjectKey constructs a key event and pushes it onto EventQ without blocking.
-func (m *TerminalMock) InjectKey(k tcell.Key, str string, mod tcell.ModMask) {
-	m.PushEvent(tcell.NewEventKey(k, str, mod))
+func (m *terminalMock) injectKey(k tcell.Key, str string, mod tcell.ModMask) {
+	m.pushEvent(tcell.NewEventKey(k, str, mod))
 }
 
-// SetEvents injects events into the mocked terminal.
+// setEvents injects events into the mocked terminal.
 // The escape key event must be last.
-// Key events are pushed onto EventQ. Resize events only call SetSize.
-func (m *TerminalMock) SetEvents(events ...tcell.Event) {
+// Key events are pushed onto EventQ. Resize events only call setSize.
+func (m *terminalMock) setEvents(events ...tcell.Event) {
 	for _, event := range events {
 		switch e := event.(type) {
 		case *tcell.EventKey:
-			m.PushEvent(e)
+			m.pushEvent(e)
 		case *tcell.EventResize:
 			w, h := e.Size()
-			m.SetSize(w, h)
+			m.setSize(w, h)
 		default:
 		}
 	}
 }
 
-// GetResult returns a flushed string that is displayed to the actual terminal.
-// It contains all escape sequences such that ANSI escape code.
-func (m *TerminalMock) GetResult() string {
+// getResult returns a flushed ANSI snapshot of the mock buffer for golden tests.
+func (m *terminalMock) getResult() string {
 	var s strings.Builder
 
 	m.resultMu.Lock()
@@ -152,13 +137,8 @@ func (m *TerminalMock) GetResult() string {
 	return s.String()
 }
 
-// UseMockedTerminal installs a mocked terminal on a new finder and returns it.
-func UseMockedTerminal() *TerminalMock {
-	return newFinder().UseMockedTerminal()
-}
-
-func (f *finder) UseMockedTerminal() *TerminalMock {
-	m := &TerminalMock{
+func (f *finder) useMockedTerminal() *terminalMock {
+	m := &terminalMock{
 		events: make(chan tcell.Event, 64),
 		cx:     -1,
 		cy:     -1,

@@ -12,17 +12,17 @@ func TestDrawPreview_cache(t *testing.T) {
 	wantEmptyIdx := -1
 	cases := []struct {
 		name      string
-		steps     []func(t *testing.T, f *finder, term *TerminalMock, opt *opt)
+		steps     []func(t *testing.T, f *finder, term *terminalMock, opt *opt)
 		wantCalls int
 		wantIdx   *int
 	}{
 		{
 			name: "hit same key",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
 			},
@@ -30,11 +30,11 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "idx miss",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.stateMu.Lock()
 					f.state.y = 1
 					f.stateMu.Unlock()
@@ -45,12 +45,12 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "width miss",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
-					term.SetSize(80, 10)
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
+					term.setSize(80, 10)
 					f.draw(0)
 				},
 			},
@@ -58,12 +58,12 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "height miss",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
-					term.SetSize(60, 24)
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
+					term.setSize(60, 24)
 					f.draw(0)
 				},
 			},
@@ -71,14 +71,14 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "idx -1 hit",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.stateMu.Lock()
 					f.state.matched = nil
 					f.stateMu.Unlock()
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
 			},
@@ -87,11 +87,11 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "initFinder clears",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), *opt); err != nil {
 						t.Fatalf("initFinder: %v", err)
 					}
@@ -102,11 +102,11 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "updateItems keeps cache",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					grown := append(append([]string(nil), items...), "delta")
 					f.updateItems(grown, allMatchedFor(grown))
 					f.draw(0)
@@ -116,12 +116,12 @@ func TestDrawPreview_cache(t *testing.T) {
 		},
 		{
 			name: "zero size first paint misses",
-			steps: []func(t *testing.T, f *finder, term *TerminalMock, opt *opt){
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
-					term.SetSize(0, 0)
+			steps: []func(t *testing.T, f *finder, term *terminalMock, opt *opt){
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
+					term.setSize(0, 0)
 					f.draw(0)
 				},
-				func(t *testing.T, f *finder, term *TerminalMock, opt *opt) {
+				func(t *testing.T, f *finder, term *terminalMock, opt *opt) {
 					f.draw(0)
 				},
 			},

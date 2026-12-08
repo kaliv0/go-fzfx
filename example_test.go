@@ -2,9 +2,6 @@ package fzfx_test
 
 import (
 	"fmt"
-	"os"
-
-	"github.com/gdamore/tcell/v3"
 
 	"github.com/kaliv0/go-fzfx"
 )
@@ -68,23 +65,4 @@ func ExampleFindMulti() {
 	for _, idx := range idxs {
 		fmt.Println(slice[idx])
 	}
-}
-
-func ExampleTerminalMock() {
-	// Initialize a mocked terminal.
-	term := fzfx.UseMockedTerminal()
-	for _, r := range "foo" {
-		term.InjectKey(tcell.KeyRune, string(r), tcell.ModNone)
-	}
-	term.InjectKey(tcell.KeyEsc, "", tcell.ModNone)
-
-	slice := []string{"foo", "bar", "baz"}
-	_, _ = fzfx.Find(slice, func(i int) string { return slice[i] })
-
-	// Write out the execution result to a temp file.
-	// We can test it by the golden files testing pattern.
-	//
-	// See https://speakerdeck.com/mitchellh/advanced-testing-with-go?slide=19
-	result := term.GetResult()
-	_ = os.WriteFile("ui.out", []byte(result), 0600)
 }

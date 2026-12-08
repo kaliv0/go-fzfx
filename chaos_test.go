@@ -1,6 +1,6 @@
 //go:build chaos
 
-package fzfx_test
+package fzfx
 
 import (
 	"context"
@@ -16,7 +16,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"github.com/kaliv0/go-fzfx"
 )
 
 var (
@@ -130,23 +129,23 @@ func TestChaos(t *testing.T) {
 			// Per-case copy so hot-reload appends do not mutate the package fixture.
 			items := slices.Clone(tracks)
 
-			finder, term := fzfx.NewWithMockedTerminal()
+			finder, term := NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
-			term.SetEvents(events...)
+			term.setEvents(events...)
 
 			var (
 				iface     interface{}
 				promptStr = randString(r, 16)
 				header    = randString(r, 16)
 			)
-			opts := []fzfx.Option{
-				fzfx.WithPromptString(promptStr),
-				fzfx.WithHeader(header),
+			opts := []Option{
+				WithPromptString(promptStr),
+				WithHeader(header),
 			}
 			if *hotReload {
 				iface = &items
-				opts = append(opts, fzfx.WithHotReloadLock(mu.RLocker()))
+				opts = append(opts, WithHotReloadLock(mu.RLocker()))
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				go func() {
@@ -177,7 +176,7 @@ func TestChaos(t *testing.T) {
 				},
 				append(
 					opts,
-					fzfx.WithPreviewWindow(func(i, width, height int) string {
+					WithPreviewWindow(func(i, width, height int) string {
 						if i == -1 {
 							return "not found"
 						}
@@ -187,7 +186,7 @@ func TestChaos(t *testing.T) {
 					}),
 				)...,
 			)
-			if err != fzfx.ErrAbort {
+			if err != ErrAbort {
 				t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 			}
 

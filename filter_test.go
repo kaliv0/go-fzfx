@@ -37,7 +37,7 @@ func initTestFinder(t *testing.T, items []string, opt opt) *finder {
 	return f
 }
 
-func initTestFinderTerm(t *testing.T, items []string, opt opt) (*finder, *TerminalMock) {
+func initTestFinderTerm(t *testing.T, items []string, opt opt) (*finder, *terminalMock) {
 	t.Helper()
 	f, term := NewWithMockedTerminal()
 	if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), opt); err != nil {
@@ -222,18 +222,18 @@ func captureOnCursor(opt *opt) (*sync.Mutex, *[]onCursorCall) {
 	return &mu, &calls
 }
 
-func readKeyEvent(t *testing.T, f *finder, term *TerminalMock, key tcell.Key) {
+func readKeyEvent(t *testing.T, f *finder, term *terminalMock, key tcell.Key) {
 	t.Helper()
 	readKeyRune(t, f, term, key, 0)
 }
 
-func readKeyRune(t *testing.T, f *finder, term *TerminalMock, key tcell.Key, ch rune) {
+func readKeyRune(t *testing.T, f *finder, term *terminalMock, key tcell.Key, ch rune) {
 	t.Helper()
 	str := ""
 	if key == tcell.KeyRune {
 		str = string(ch)
 	}
-	term.SetEvents(tcell.NewEventKey(key, str, tcell.ModNone))
+	term.setEvents(tcell.NewEventKey(key, str, tcell.ModNone))
 	if err := f.readKey(context.Background()); err != nil {
 		t.Fatalf("readKey: %v", err)
 	}
@@ -460,7 +460,7 @@ func TestReadKey_multiEmptyMatched(t *testing.T) {
 			wantY, wantCursorY := f.state.y, f.state.cursorY
 			f.stateMu.RUnlock()
 
-			term.SetEvents(tcell.NewEventKey(tc.key, "", tcell.ModNone))
+			term.setEvents(tcell.NewEventKey(tc.key, "", tcell.ModNone))
 			err := f.readKey(context.Background())
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("readKey = %v, want %v", err, tc.want)

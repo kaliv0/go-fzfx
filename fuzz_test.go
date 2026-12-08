@@ -1,4 +1,4 @@
-package fzfx_test
+package fzfx
 
 import (
 	"errors"
@@ -6,7 +6,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"github.com/kaliv0/go-fzfx"
 )
 
 func FuzzPreviewWindow(f *testing.F) {
@@ -17,16 +16,16 @@ func FuzzPreviewWindow(f *testing.F) {
 	f.Add("foo\x1b[31;1;44;0;90;105;38;5;12;48;5;226;38;2;10;20;30;48;2;200;100;50mbar")
 
 	f.Fuzz(func(t *testing.T, s string) {
-		finder, term := fzfx.NewWithMockedTerminal()
+		finder, term := NewWithMockedTerminal()
 		events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
-		term.SetEvents(events...)
+		term.setEvents(events...)
 
 		_, err := finder.Find(
 			slice,
 			func(int) string { return slice[0] },
-			fzfx.WithPreviewWindow(func(i, width, height int) string { return s }),
+			WithPreviewWindow(func(i, width, height int) string { return s }),
 		)
-		if !errors.Is(err, fzfx.ErrAbort) {
+		if !errors.Is(err, ErrAbort) {
 			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
 		}
 	})

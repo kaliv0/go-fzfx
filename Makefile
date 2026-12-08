@@ -1,6 +1,6 @@
 GOLANGCI_VERSION ?= v2.15.0
 
-.PHONY: help tidy vet lint staticcheck build test test-race all
+.PHONY: help tidy vet lint staticcheck build test test-race test-chaos all
 
 help:
 	@echo "Targets:"
@@ -11,6 +11,7 @@ help:
 	@echo "  build        go build -v ./..."
 	@echo "  test         go test ./..."
 	@echo "  test-race    go test -race ./..."
+	@echo "  test-chaos   optional chaos stress test (-tags chaos)"
 	@echo "  all          tidy, lint, build, test-race"
 
 tidy:
@@ -33,5 +34,11 @@ test:
 
 test-race:
 	go test -race ./...
+
+# Optional randomized UI stress test (build tag: chaos).
+# Override with e.g. make test-chaos ARGS='-hotreload -numCases 50'
+ARGS ?= -numCases 30 -numEvents 10
+test-chaos:
+	go test -tags chaos -count=1 -run '^TestChaos$$' . $(ARGS)
 
 all: tidy lint build test-race
