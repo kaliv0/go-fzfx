@@ -14,7 +14,7 @@ func New() *finder {
 
 func NewWithMockedTerminal() (*finder, *TerminalMock) {
 	f := New()
-	m := f.UseMockedTerminalV2()
+	m := f.UseMockedTerminal()
 	f.termEventsChan = m.EventQ()
 
 	w, h := 60, 10 // A normally value.
@@ -536,7 +536,7 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 
 			switch {
 			case c.keyRune != 0:
-				term.SetEventsV2(tcell.NewEventKey(tcell.KeyRune, string(c.keyRune), tcell.ModNone))
+				term.SetEvents(tcell.NewEventKey(tcell.KeyRune, string(c.keyRune), tcell.ModNone))
 			case c.resizeTo > 0:
 				term.SetSize(c.resizeTo, 10)
 				term.PushEvent(tcell.NewEventResize(c.resizeTo, 10))

@@ -131,7 +131,7 @@ func WithBorderedLayout() Option {
 // Growth reuses prior item strings. Shrink rebuilds. Same-length edits are not observed.
 // Lock order - hold hotReloadLock only across Len and itemFunc snapshot, then unlock before updateItems which takes stateMu.
 // Never hold hotReloadLock across stateMu. filter scores unlocked, then publishes under stateMu Lock.
-// notifyFilter, notifyCursor, onFilter and onCursor run after unlock. _draw and _drawPreview run under stateMu.
+// notifyFilter, notifyCursor, onFilter and onCursor run after unlock. drawLocked and drawPreviewLocked run under stateMu.
 // previewFunc runs under that hold. Caller RLock for hot-reload data belongs only in previewFunc.
 func WithHotReloadLock(lock sync.Locker) Option {
 	return func(o *opt) {

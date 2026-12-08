@@ -11,8 +11,8 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// _draw is used from draw with a timer.
-func (f *finder) _draw() {
+// drawLocked is used from draw with a timer.
+func (f *finder) drawLocked() {
 	width, height := f.term.Size()
 	f.term.Clear()
 
@@ -257,7 +257,7 @@ func drawBoxEdges(term terminal, x0, y0, x1, y1 int) {
 	}
 }
 
-func (f *finder) _drawPreview() {
+func (f *finder) drawPreviewLocked() {
 	if f.opt.previewFunc == nil {
 		return
 	}
@@ -420,8 +420,8 @@ func (f *finder) draw(d time.Duration) {
 	defer f.stateMu.Unlock()
 
 	if f.syncUI {
-		f._draw()
-		f._drawPreview()
+		f.drawLocked()
+		f.drawPreviewLocked()
 		f.term.Show()
 		return
 	}

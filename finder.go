@@ -172,8 +172,8 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	if !f.syncUI {
 		f.drawTimer = time.AfterFunc(0, func() {
 			f.stateMu.Lock()
-			f._draw()
-			f._drawPreview()
+			f.drawLocked()
+			f.drawPreviewLocked()
 			f.stateMu.Unlock()
 			f.term.Show()
 		})

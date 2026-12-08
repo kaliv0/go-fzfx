@@ -133,7 +133,7 @@ func TestChaos(t *testing.T) {
 			finder, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			var (
 				iface     interface{}

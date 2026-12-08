@@ -19,7 +19,7 @@ func FuzzPreviewWindow(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		finder, term := fzfx.NewWithMockedTerminal()
 		events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
-		term.SetEventsV2(events...)
+		term.SetEvents(events...)
 
 		_, err := finder.Find(
 			slice,

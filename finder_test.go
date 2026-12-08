@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/google/go-cmp/cmp"
@@ -284,7 +285,7 @@ func TestFind(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			opts := append(
 				c.opts,
@@ -321,7 +322,7 @@ func TestFind_hotReload(t *testing.T) {
 
 	f, term := fzfx.NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
-	term.SetEventsV2(events...)
+	term.SetEvents(events...)
 
 	var mu sync.RWMutex
 	assertWithGolden(t, func(t *testing.T) string {
@@ -350,38 +351,74 @@ func TestFind_hotReload(t *testing.T) {
 	})
 }
 
-func TestFind_hotReloadLock(t *testing.T) {
+// TestFind_hotReloadLiveGrowth covers the Find poller path: append under the
+// hot-reload lock, wait for syncHotReloadItems → updateItems → filter, then select.
+func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	t.Parallel()
 
-	f, term := fzfx.NewWithMockedTerminal()
-	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
-	term.SetEventsV2(events...)
-
+	items := []string{"apple", "apricot"}
 	var mu sync.RWMutex
-	assertWithGolden(t, func(t *testing.T) string {
-		_, err := f.Find(
-			&tracks,
-			func(i int) string {
-				return tracks[i].Name
-			},
-			fzfx.WithPreviewWindow(func(i, width, height int) string {
-				mu.RLock()
-				defer mu.RUnlock()
-				if i == -1 {
-					return "not found"
-				}
-				return "Name: " + tracks[i].Name + "\nArtist: " + tracks[i].Artist
-			}),
-			fzfx.WithMode(fzfx.ModeCaseSensitive),
-			fzfx.WithHotReloadLock(mu.RLocker()),
-		)
-		if !errors.Is(err, fzfx.ErrAbort) {
-			t.Fatalf("Find must return ErrAbort, but got '%s'", err)
-		}
 
-		res := term.GetResult()
-		return res
-	})
+	f, term := fzfx.NewWithMockedTerminal()
+
+	grown := make(chan struct{})
+	var grownOnce sync.Once
+
+	type findResult struct {
+		idx int
+		err error
+	}
+	resultCh := make(chan findResult, 1)
+	go func() {
+		idx, err := f.Find(
+			&items,
+			func(i int) string {
+				return items[i]
+			},
+			fzfx.WithHotReloadLock(mu.RLocker()),
+			fzfx.WithQuery("ban"),
+			fzfx.WithOnFilter(func(_ string, matchCount int) {
+				if matchCount >= 1 {
+					grownOnce.Do(func() { close(grown) })
+				}
+			}),
+		)
+		resultCh <- findResult{idx, err}
+	}()
+
+	// Let Find initialize and block in readKey before we grow the slice.
+	time.Sleep(20 * time.Millisecond)
+
+	mu.Lock()
+	items = append(items, "banana")
+	mu.Unlock()
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case <-grown:
+			term.InjectKey(tcell.KeyEnter, "", tcell.ModNone)
+			select {
+			case res := <-resultCh:
+				if res.err != nil {
+					t.Fatalf("Find: %v", res.err)
+				}
+				if res.idx != 2 {
+					t.Fatalf("selected index = %d, want 2 (banana)", res.idx)
+				}
+				return
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for Find after Enter")
+			}
+		case <-deadline:
+			term.InjectKey(tcell.KeyEsc, "", tcell.ModNone)
+			<-resultCh
+			t.Fatal("timed out waiting for hot-reload poller to observe slice growth")
+		case <-time.After(20 * time.Millisecond):
+			// Mocked terminals drain eventCh only after readKey; poke to run syncPendingFilter.
+			term.InjectKey(tcell.KeyLeft, "", tcell.ModNone)
+		}
+	}
 }
 
 func TestFind_enter(t *testing.T) {
@@ -404,7 +441,7 @@ func TestFind_enter(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			idx, err := f.Find(
 				tracks,
@@ -453,7 +490,7 @@ func TestFind_enterEdges(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			idx, err := f.Find(
 				c.items,
@@ -497,7 +534,7 @@ func TestFind_WithPreviewWindow(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
 				_, err := f.Find(
@@ -543,7 +580,7 @@ func TestFind_WithPreviewWidthPercent(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
 				_, err := f.Find(
@@ -596,7 +633,7 @@ func TestFind_WithPreviewMaxLines(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
 				opts := append([]fzfx.Option{
@@ -646,7 +683,7 @@ func TestFind_WithPreviewLineWrap(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})}
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
 				opts := append([]fzfx.Option{
@@ -717,7 +754,7 @@ func TestFind_WithBorderedLayout(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			assertWithGolden(t, func(t *testing.T) string {
 				opts := append([]fzfx.Option{fzfx.WithBorderedLayout()}, c.opts...)
@@ -742,7 +779,7 @@ func TestFind_withContext(t *testing.T) {
 
 	f, term := fzfx.NewWithMockedTerminal()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
-	term.SetEventsV2(events...)
+	term.SetEvents(events...)
 
 	cancelledCtx, cancelFunc := context.WithCancel(context.Background())
 	cancelFunc()
@@ -776,7 +813,7 @@ func TestFind_WithQuery(t *testing.T) {
 
 	t.Run("no initial query", func(t *testing.T) {
 		f, term := fzfx.NewWithMockedTerminal()
-		term.SetEventsV2(events...)
+		term.SetEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
 			idx, err := f.Find(things, thingFunc)
@@ -793,7 +830,7 @@ func TestFind_WithQuery(t *testing.T) {
 
 	t.Run("has initial query", func(t *testing.T) {
 		f, term := fzfx.NewWithMockedTerminal()
-		term.SetEventsV2(events...)
+		term.SetEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
 			idx, err := f.Find(things, thingFunc, fzfx.WithQuery("three2"))
@@ -841,7 +878,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEventsV2(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
+			term.SetEvents(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			assertWithGolden(t, func(t *testing.T) string {
 				idx, err := f.Find(
@@ -941,7 +978,7 @@ func TestFindMulti(t *testing.T) {
 
 			f, term := fzfx.NewWithMockedTerminal()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			opts := append([]fzfx.Option{
 				fzfx.WithPreviewWindow(func(i, width, height int) string {
@@ -997,7 +1034,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ResetTimer()
 		for range b.N {
 			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			_, err := f.Find(
 				tracks,
@@ -1015,7 +1052,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ResetTimer()
 		for range b.N {
 			f, term := fzfx.NewWithMockedTerminal()
-			term.SetEventsV2(events...)
+			term.SetEvents(events...)
 
 			var mu sync.RWMutex
 			_, err := f.Find(

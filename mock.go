@@ -82,10 +82,10 @@ func (m *TerminalMock) InjectKey(k tcell.Key, str string, mod tcell.ModMask) {
 	m.PushEvent(tcell.NewEventKey(k, str, mod))
 }
 
-// SetEventsV2 injects events into the mocked terminal.
+// SetEvents injects events into the mocked terminal.
 // The escape key event must be last.
 // Key events are pushed onto EventQ. Resize events only call SetSize.
-func (m *TerminalMock) SetEventsV2(events ...tcell.Event) {
+func (m *TerminalMock) SetEvents(events ...tcell.Event) {
 	for _, event := range events {
 		switch e := event.(type) {
 		case *tcell.EventKey:
@@ -152,24 +152,12 @@ func (m *TerminalMock) GetResult() string {
 	return s.String()
 }
 
-// UseMockedTerminal switches the terminal, which is used from
-// this package to a mocked one.
+// UseMockedTerminal installs a mocked terminal on a new finder and returns it.
 func UseMockedTerminal() *TerminalMock {
-	return UseMockedTerminalV2()
-}
-
-// UseMockedTerminalV2 switches the terminal, which is used from
-// this package to a mocked one.
-func UseMockedTerminalV2() *TerminalMock {
-	f := newFinder()
-	return f.UseMockedTerminalV2()
+	return newFinder().UseMockedTerminal()
 }
 
 func (f *finder) UseMockedTerminal() *TerminalMock {
-	return f.UseMockedTerminalV2()
-}
-
-func (f *finder) UseMockedTerminalV2() *TerminalMock {
 	m := &TerminalMock{
 		events: make(chan tcell.Event, 64),
 		cx:     -1,

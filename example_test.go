@@ -72,9 +72,8 @@ func ExampleFindMulti() {
 
 func ExampleTerminalMock() {
 	// Initialize a mocked terminal.
-	term := fzfx.UseMockedTerminalV2()
-	keys := "foo"
-	for _, r := range keys {
+	term := fzfx.UseMockedTerminal()
+	for _, r := range "foo" {
 		term.InjectKey(tcell.KeyRune, string(r), tcell.ModNone)
 	}
 	term.InjectKey(tcell.KeyEsc, "", tcell.ModNone)
