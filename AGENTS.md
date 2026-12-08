@@ -24,7 +24,7 @@ import "github.com/kaliv0/go-fzfx"
 - Supported: Linux, macOS. Elsewhere `Find` / `FindMulti` return `ErrUnsupportedPlatform`.
 - Esc / abort with no selection -> `ErrAbort`.
 - APIs are not goroutine-safe. Run one finder session at a time on a given finder path.
-- Needs a real interactive terminal for production use. The mock terminal (`UseMockedTerminal*`) is for tests of this library, not for embedding in apps.
+- Needs a real interactive terminal for production use. There is no public mock/terminal-test API — in-repo UI tests use unexported helpers only.
 
 ## Core API
 
@@ -131,7 +131,7 @@ Rules agents must follow when wiring these:
 - Doing blocking work in `WithOnFilter` / `WithOnCursor`.
 - Calling `Find` / `FindMulti` from inside those callbacks.
 - Expecting Windows support.
-- Using the mock terminal as an app feature. It is a test helper for this repo.
+- Looking for a public mock terminal API. There is none; apps must run against a real TTY.
 
 ## Suggested agent workflow
 
