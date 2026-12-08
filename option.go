@@ -74,23 +74,18 @@ func WithMatchStrategy(s matchStrategy) Option {
 	}
 }
 
-// WithPreviewWindow enables to display a preview for the selected item.
-// The argument f receives i, width and height. i is the same as Find's one.
-// width and height are the size of the terminal so that you can use these to adjust
-// a preview content. Note that width and height are calculated as a rune-based length.
-// Preview results are reused for the same i and terminal width and height.
-//
-// If there is no selected item, previewFunc passes -1 to previewFunc.
-//
-// If f is nil, the preview feature is disabled.
+// WithPreviewWindow shows a preview for the selected item.
+// f receives index i plus terminal width and height in runes.
+// Results are cached for the same i and terminal size.
+// i is -1 when nothing is selected. A nil f disables preview.
 func WithPreviewWindow(f func(i, width, height int) string) Option {
 	return func(o *opt) {
 		o.previewFunc = f
 	}
 }
 
-// WithPreviewWidthPercent sets the preview pane width as a percent of the terminal width.
-// Values are clamped to 1-99. Default is 50. This does not enable the preview by itself.
+// WithPreviewWidthPercent sets preview pane width as a percent of terminal width.
+// Values clamp to 1-99; default is 50. Does not enable preview by itself.
 // Preview callback width and height stay the full terminal size.
 func WithPreviewWidthPercent(p int) Option {
 	return func(o *opt) {
@@ -123,16 +118,14 @@ func WithBorderedLayout() Option {
 	}
 }
 
-// WithHotReloadLock reloads the passed slice automatically when some entries are appended.
-// The caller must pass a pointer of the slice instead of the slice itself.
-// The caller must pass a RLock which is used to synchronize access to the slice.
-// The caller must not lock in the itemFunc passed to Find or FindMulti because it will be locked by the fzfx.
-// If used together with WithPreviewWindow, the caller must use the RLock only in the previewFunc passed to WithPreviewWindow.
-// Growth reuses prior item strings. Shrink rebuilds. Same-length edits are not observed.
-// Lock order - hold hotReloadLock only across Len and itemFunc snapshot, then unlock before updateItems which takes stateMu.
-// Never hold hotReloadLock across stateMu. filter scores unlocked, then publishes under stateMu Lock.
-// notifyFilter, notifyCursor, onFilter and onCursor run after unlock. drawLocked and drawPreviewLocked run under stateMu.
-// previewFunc runs under that hold. Caller RLock for hot-reload data belongs only in previewFunc.
+// WithHotReloadLock reloads the passed slice when entries are appended.
+// Pass a pointer to the slice; not the slice value.
+// Pass an RLocker to synchronize access to the slice.
+// Do not lock inside itemFunc; fzfx holds the hot-reload lock across length checks and itemFunc snapshots.
+// For WithPreviewWindow; take the caller RLock only inside the preview callback.
+// Growth reuses prior item strings. Shrink rebuilds. Same-length in-place edits are not observed.
+// Hold the hot-reload lock only for short slice snapshots; release it before filter and UI work continue.
+// WithOnFilter and WithOnCursor run after finder locks are released. Preview runs under the finder UI lock.
 func WithHotReloadLock(lock sync.Locker) Option {
 	return func(o *opt) {
 		o.hotReload = true
@@ -155,12 +148,10 @@ const (
 )
 
 // WithCursorPosition sets which matched item starts selected.
-// CursorPositionBottom selects matched index 0 nearest the prompt.
-// CursorPositionTop selects the last matched index farthest from the prompt.
-// With prompt-top Bottom is visual top and Top is visual bottom.
-// With prompt-bottom Bottom is visual bottom and Top is visual top.
-// Default begin-at stays near-prompt for prompt-bottom.
-// If Find is called with WithCursorPosition and WithPreselected the cursor is at the first preselected item.
+// CursorPositionBottom starts at matched index 0 nearest the prompt.
+// CursorPositionTop starts at the last matched index farthest from the prompt.
+// Visual top and bottom follow prompt placement.
+// With WithPreselected; the cursor lands on the first preselected item.
 func WithCursorPosition(position cursorPosition) Option {
 	return func(o *opt) {
 		switch position {
@@ -223,25 +214,22 @@ func WithSelectOne() Option {
 	}
 }
 
-// WithPreselected enables to specify which items should be preselected.
-// The argument f is a function that returns true for items that should be preselected.
-// i is the same index value passed to itemFunc in Find or FindMulti.
-// This option is effective in both Find and FindMulti, but in Find mode only
-// the first preselected item will be considered.
-//
-// If Find is called with WithCursorPosition and WithPreselected, the cursor will be positioned at the first preselected item.
+// WithPreselected marks items that should start selected.
+// f receives the same index as itemFunc.
+// Find uses only the first preselected item for the cursor.
+// FindMulti preselects every item where f returns true.
+// With WithCursorPosition; the cursor lands on the first preselected item.
 func WithPreselected(f func(i int) bool) Option {
 	return func(o *opt) {
 		o.preselected = f
 	}
 }
 
-// WithOnFilter calls f after each filter pass with the current query and match count.
-// f runs on the filter or event goroutine after stateMu is released.
-// f must not take finder locks, must not block, and must not do IO.
-// f must not call Find or FindMulti or otherwise re-enter the finder.
-// Safe to signal a buffered channel with a non-blocking send.
-// See WithHotReloadLock for lock order across hot-reload and filter.
+// WithOnFilter calls f after each filter pass with the query and match count.
+// f runs after finder locks are released.
+// f must not take finder locks; must not block; must not do IO; and must not re-enter Find or FindMulti.
+// A non-blocking send on a buffered channel is safe.
+// See WithHotReloadLock for lock rules with hot reload.
 func WithOnFilter(f func(query string, matchCount int)) Option {
 	return func(o *opt) {
 		o.onFilter = f
@@ -249,13 +237,12 @@ func WithOnFilter(f func(query string, matchCount int)) Option {
 }
 
 // WithOnCursor calls f after the selection cursor moves - arrow, page, or Tab step.
-// moved is false when the matched index did not change - including presses past either bound.
-// Callers that paginate on overscroll should require moved=false and cursor at matchCount-1.
-// f runs on the event goroutine after stateMu is released.
-// f must not take finder locks, must not block, and must not do IO.
-// f must not call Find or FindMulti or otherwise re-enter the finder.
-// Safe to signal a buffered channel with a non-blocking send.
-// See WithHotReloadLock for lock order across hot-reload and filter.
+// moved is false when the matched index did not change; including presses past either bound.
+// For overscroll pagination; require moved is false and cursor at matchCount-1.
+// f runs after finder locks are released.
+// f must not take finder locks; must not block; must not do IO; and must not re-enter Find or FindMulti.
+// A non-blocking send on a buffered channel is safe.
+// See WithHotReloadLock for lock rules with hot reload.
 func WithOnCursor(f func(query string, cursorIndex, matchCount int, moved bool)) Option {
 	return func(o *opt) {
 		o.onCursor = f

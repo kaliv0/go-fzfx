@@ -33,7 +33,6 @@ go.work.sum
 
 *.log
 
-.cursor/*
 *.dev.md
 *.ai.md
 

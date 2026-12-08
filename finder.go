@@ -604,16 +604,10 @@ func (f *finder) selectedIndices() ([]int, error) {
 	return []int{f.state.matched[f.state.y].Idx}, nil
 }
 
-// Find displays a UI that provides fuzzy finding against the provided slice.
-// The argument slice must be of a slice type. If not, Find returns
-// an error. itemFunc is called by the length of slice. previewFunc is called
-// when the cursor which points to the currently selected item is changed.
-// If itemFunc is nil, Find returns an error.
-//
-// itemFunc receives an argument i, which is the index of the item currently
-// selected.
-//
-// Find returns ErrAbort if a call to Find is finished with no selection.
+// Find opens a fuzzy-finder UI over slice and returns the selected index.
+// slice must be a slice type or Find returns an error.
+// itemFunc maps each index to the list label; a nil itemFunc returns an error.
+// Returns ErrAbort when the session ends with no selection.
 func Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
 	f := newFinder()
 	return f.Find(slice, itemFunc, opts...)
@@ -628,8 +622,7 @@ func (f *finder) Find(slice any, itemFunc func(i int) string, opts ...Option) (i
 	return res[0], err
 }
 
-// FindMulti is nearly the same as Find. The only difference from Find is that
-// the user can select multiple items at once, by using the tab key.
+// FindMulti is similar to Find but Tab toggles multi-select before Enter confirms.
 func FindMulti(slice any, itemFunc func(i int) string, opts ...Option) ([]int, error) {
 	f := newFinder()
 	return f.FindMulti(slice, itemFunc, opts...)
