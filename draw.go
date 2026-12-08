@@ -374,45 +374,48 @@ func (f *finder) drawPreviewLocked() {
 					continue
 				}
 
-				style := tcell.StyleDefault
-				if color, ok := rstyle.Foreground(); ok {
-					switch color.Mode() {
-					case ansisgr.Mode16:
-						style = style.Foreground(tcolor.PaletteColor(color.Value() - 30))
-					case ansisgr.Mode256:
-						style = style.Foreground(tcolor.PaletteColor(color.Value()))
-					case ansisgr.ModeRGB:
-						r, g, b := color.RGB()
-						style = style.Foreground(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
-					default:
-					}
-				}
-				if color, valid := rstyle.Background(); valid {
-					switch color.Mode() {
-					case ansisgr.Mode16:
-						style = style.Background(tcolor.PaletteColor(color.Value() - 40))
-					case ansisgr.Mode256:
-						style = style.Background(tcolor.PaletteColor(color.Value()))
-					case ansisgr.ModeRGB:
-						r, g, b := color.RGB()
-						style = style.Background(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
-					default:
-					}
-				}
-
-				style = style.
-					Bold(rstyle.Bold()).
-					Dim(rstyle.Dim()).
-					Italic(rstyle.Italic()).
-					Underline(rstyle.Underline()).
-					Blink(rstyle.Blink()).
-					Reverse(rstyle.Reverse()).
-					StrikeThrough(rstyle.Strikethrough())
-				f.term.Put(w, h, string(r), style)
+				f.term.Put(w, h, string(r), styleFromANSI(rstyle))
 				w += rw
 			}
 		}
 	}
+}
+
+// styleFromANSI maps an ansisgr cell style onto a tcell Style for preview paint.
+func styleFromANSI(rstyle ansisgr.Style) tcell.Style {
+	style := tcell.StyleDefault
+	if color, ok := rstyle.Foreground(); ok {
+		switch color.Mode() {
+		case ansisgr.Mode16:
+			style = style.Foreground(tcolor.PaletteColor(color.Value() - 30))
+		case ansisgr.Mode256:
+			style = style.Foreground(tcolor.PaletteColor(color.Value()))
+		case ansisgr.ModeRGB:
+			r, g, b := color.RGB()
+			style = style.Foreground(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
+		default:
+		}
+	}
+	if color, ok := rstyle.Background(); ok {
+		switch color.Mode() {
+		case ansisgr.Mode16:
+			style = style.Background(tcolor.PaletteColor(color.Value() - 40))
+		case ansisgr.Mode256:
+			style = style.Background(tcolor.PaletteColor(color.Value()))
+		case ansisgr.ModeRGB:
+			r, g, b := color.RGB()
+			style = style.Background(tcolor.NewRGBColor(int32(r), int32(g), int32(b)))
+		default:
+		}
+	}
+	return style.
+		Bold(rstyle.Bold()).
+		Dim(rstyle.Dim()).
+		Italic(rstyle.Italic()).
+		Underline(rstyle.Underline()).
+		Blink(rstyle.Blink()).
+		Reverse(rstyle.Reverse()).
+		StrikeThrough(rstyle.Strikethrough())
 }
 
 func (f *finder) draw(d time.Duration) {
