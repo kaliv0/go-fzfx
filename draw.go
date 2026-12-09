@@ -11,6 +11,18 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
+// ellipsis marks truncated text. U+2026 is East Asian ambiguous width, so
+// callers measure it with runewidth instead of assuming one cell.
+const ellipsis = "…"
+
+// ellipsisStyle paints the truncation marker in the muted chrome layer.
+func ellipsisStyle() tcell.Style {
+	return tcell.StyleDefault.
+		Foreground(tcolor.Default).
+		Background(tcolor.Default).
+		Dim(true)
+}
+
 // drawLocked is used from draw with a timer.
 func (f *finder) drawLocked() {
 	width, height := f.term.Size()
@@ -61,7 +73,7 @@ func (f *finder) drawLocked() {
 
 	for _, r := range f.opt.promptString {
 		style := tcell.StyleDefault.
-			Foreground(tcolor.Blue).
+			Foreground(tcolor.Teal).
 			Background(tcolor.Default)
 
 		f.term.Put(promptContentLeft+promptLinePad, lay.promptY, string(r), style)
@@ -84,10 +96,11 @@ func (f *finder) drawLocked() {
 	// Header line
 	if hasHeader && lay.headerY >= 0 && lay.headerY < height {
 		w = 0
-		for _, r := range runewidth.Truncate(f.opt.header, maxWidth-2, "..") {
+		for _, r := range runewidth.Truncate(f.opt.header, maxWidth-2, ellipsis) {
 			style := tcell.StyleDefault.
-				Foreground(tcolor.Green).
-				Background(tcolor.Default)
+				Foreground(tcolor.Default).
+				Background(tcolor.Default).
+				Dim(true)
 			f.term.Put(2+w, lay.headerY, string(r), style)
 			w += runewidth.RuneWidth(r)
 		}
@@ -97,8 +110,9 @@ func (f *finder) drawLocked() {
 	if !bordered && lay.countY >= 0 && lay.countY < height {
 		for i, r := range countLabel {
 			style := tcell.StyleDefault.
-				Foreground(tcolor.Yellow).
-				Background(tcolor.Default)
+				Foreground(tcolor.Default).
+				Background(tcolor.Default).
+				Dim(true)
 
 			f.term.Put(2+i, lay.countY, string(r), style)
 		}
@@ -111,6 +125,7 @@ func (f *finder) drawLocked() {
 	// From the first item nearest the prompt in the item lines to the end.
 	matched = matched[y-offset:]
 
+	ew := runewidth.StringWidth(ellipsis)
 	for i, m := range matched {
 		if i > lay.maxCursorY {
 			break
@@ -121,8 +136,8 @@ func (f *finder) drawLocked() {
 		}
 		if i == f.state.cursorY {
 			style := tcell.StyleDefault.
-				Foreground(tcolor.Red).
-				Background(tcolor.Black)
+				Foreground(tcolor.Teal).
+				Background(tcolor.Default)
 
 			f.term.Put(itemContentLeft, row, ">", style)
 			f.term.Put(itemContentLeft+1, row, " ", style)
@@ -131,8 +146,8 @@ func (f *finder) drawLocked() {
 		if f.opt.multi {
 			if _, ok := f.state.selection[m.Idx]; ok {
 				style := tcell.StyleDefault.
-					Foreground(tcolor.Red).
-					Background(tcolor.Black)
+					Foreground(tcolor.Teal).
+					Background(tcolor.Default)
 
 				f.term.Put(itemContentLeft+1, row, ">", style)
 			}
@@ -151,7 +166,8 @@ func (f *finder) drawLocked() {
 				if (from != -1 || to != -1) && (from <= j && j <= to) {
 					if unicode.ToLower(f.state.input[posIdx]) == unicode.ToLower(r) {
 						style = tcell.StyleDefault.
-							Foreground(tcolor.Green).
+							Foreground(tcolor.Purple).
+							Bold(true).
 							Background(tcolor.Default)
 						hasHighlighted = true
 						posIdx++
@@ -161,22 +177,21 @@ func (f *finder) drawLocked() {
 			if i == f.state.cursorY {
 				if hasHighlighted {
 					style = tcell.StyleDefault.
-						Foreground(tcolor.DarkCyan).
+						Foreground(tcolor.Teal).
 						Bold(true).
-						Background(tcolor.Black)
+						Background(tcolor.Default)
 				} else {
 					style = tcell.StyleDefault.
-						Foreground(tcolor.Yellow).
+						Foreground(tcolor.Olive).
 						Bold(true).
-						Background(tcolor.Black)
+						Background(tcolor.Default)
 				}
 			}
 
 			rw := runewidth.RuneWidth(r)
 			// Shorten item cells.
-			if w+rw+2 > itemLimit {
-				f.term.Put(w, row, ".", style)
-				f.term.Put(w+1, row, ".", style)
+			if w+rw+ew > itemLimit {
+				f.term.Put(w, row, ellipsis, ellipsisStyle())
 				break
 			} else {
 				f.term.Put(w, row, string(r), style)
@@ -221,8 +236,9 @@ func drawCountLabel(term terminal, label string, x0, x1, y int) {
 	}
 	start := x0 + 1 + (inner-len(runes))/2
 	style := tcell.StyleDefault.
-		Foreground(tcolor.Blue).
-		Background(tcolor.Default)
+		Foreground(tcolor.Default).
+		Background(tcolor.Default).
+		Dim(true)
 	for i, r := range runes {
 		term.Put(start+i, y, string(r), style)
 	}
@@ -363,14 +379,8 @@ func (f *finder) drawPreviewLocked() {
 					// Discard the rest of the current line.
 					consumeIterator(iter, '\n')
 
-					style := tcell.StyleDefault.
-						Foreground(tcolor.Default).
-						Background(tcolor.Default)
-
-					f.term.Put(w, h, ".", style)
-					f.term.Put(w+1, h, ".", style)
-
-					w += 2
+					f.term.Put(w, h, ellipsis, ellipsisStyle())
+					w += runewidth.StringWidth(ellipsis)
 					continue
 				}
 

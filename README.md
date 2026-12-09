@@ -72,7 +72,7 @@ fzfx.Find(tracks, func(i int) string { return tracks[i].Name },
     }),
     fzfx.WithPreviewWidthPercent(45), // 1-99, default 50
     fzfx.WithPreviewMaxLines(8),      // content rows when N is positive, full height otherwise
-    fzfx.WithPreviewLineWrap(),       // default truncates with ..
+    fzfx.WithPreviewLineWrap(),       // default truncates with …
 )
 ```
 
