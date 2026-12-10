@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-
 )
 
 func FuzzPreviewWindow(f *testing.F) {

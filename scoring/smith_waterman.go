@@ -48,7 +48,7 @@ const (
 // information about the affine gap penalty.
 //
 // We calculate the gap penalty with the Gotoh algorithm, which reduces
-// the calculation from M squared times N steps to M times N.
+// the calculation from O(M^2N) to O(MN).
 // Please see ftp://150.128.97.71/pub/Bioinformatica/gotoh1982.pdf for more details.
 func smithWaterman(s1, s2 []rune) (int, [2]int) {
 	if len(s1) == 0 {
