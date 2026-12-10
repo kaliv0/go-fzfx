@@ -92,6 +92,10 @@ type finder struct {
 
 	paste pasteState
 
+	// closed is set under stateMu when the session ends. A draw timer that fires
+	// after that must not touch the screen, which Fini has already torn down.
+	closed bool
+
 	// syncUI is true when a mocked terminal is installed. Draw and event filter run inline.
 	syncUI bool
 }
@@ -127,6 +131,7 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	f.previewCacheHeight = -1
 	f.previewCacheText = ""
 	f.paste = pasteState{}
+	f.closed = false
 
 	var cursorPositioned bool
 	if opt.multi {
@@ -180,6 +185,10 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	if !f.syncUI {
 		f.drawTimer = time.AfterFunc(0, func() {
 			f.stateMu.Lock()
+			if f.closed {
+				f.stateMu.Unlock()
+				return
+			}
 			f.drawLocked()
 			f.drawPreviewLocked()
 			f.stateMu.Unlock()
@@ -651,7 +660,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	if err := f.initFinder(items, matched, opt); err != nil {
 		return nil, fmt.Errorf("failed to initialize the fuzzy finder: %w", err)
 	}
-	defer f.term.Fini()
+	defer f.close()
 
 	close(inited)
 
@@ -695,6 +704,18 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 			}
 		}
 	}
+}
+
+// close ends the session: it stops pending draws, then restores the terminal.
+// Taking stateMu waits for a draw already in progress to finish.
+func (f *finder) close() {
+	f.stateMu.Lock()
+	f.closed = true
+	f.stateMu.Unlock()
+	if f.drawTimer != nil {
+		f.drawTimer.Stop()
+	}
+	f.term.Fini()
 }
 
 func (f *finder) selectedIndices() ([]int, error) {

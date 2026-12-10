@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1191,5 +1192,54 @@ func TestBracketedPaste(t *testing.T) {
 				t.Errorf("refilter signals = %d, want %d", got, c.wantRefilter)
 			}
 		})
+	}
+}
+
+// finiTrackingTerm counts screen writes after Fini; real tcell panics on those.
+type finiTrackingTerm struct {
+	*terminalMock
+	fini       atomic.Bool
+	lateWrites atomic.Int32
+}
+
+func (t *finiTrackingTerm) Fini() { t.fini.Store(true) }
+
+func (t *finiTrackingTerm) Clear() {
+	if t.fini.Load() {
+		t.lateWrites.Add(1)
+		return
+	}
+	t.terminalMock.Clear()
+}
+
+func (t *finiTrackingTerm) Put(x, y int, str string, style tcell.Style) (string, int) {
+	if t.fini.Load() {
+		t.lateWrites.Add(1)
+		return "", 0
+	}
+	return t.terminalMock.Put(x, y, str, style)
+}
+
+func TestNoDrawAfterClose(t *testing.T) {
+	t.Parallel()
+
+	f, m := newMockedFinder()
+	term := &finiTrackingTerm{terminalMock: m}
+	f.term = term
+	f.syncUI = false // use the real draw timer
+	if err := f.initFinder([]string{"a", "b"}, allMatchedFor([]string{"a", "b"}), defaultOption); err != nil {
+		t.Fatalf("initFinder: %v", err)
+	}
+
+	f.close()
+	// A late draw request, as the filter goroutine can send while find is returning.
+	f.draw(0)
+	time.Sleep(100 * time.Millisecond)
+
+	if !term.fini.Load() {
+		t.Fatal("close did not call Fini")
+	}
+	if n := term.lateWrites.Load(); n != 0 {
+		t.Errorf("%d screen writes after Fini", n)
 	}
 }
