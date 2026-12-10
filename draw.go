@@ -253,109 +253,119 @@ func (f *finder) drawPreviewLocked() {
 
 	width, height := f.term.Size()
 	splitX := previewSplitX(width, f.opt.previewWidthPercent)
-	y0, y1 := previewFrameY(height, f.opt.previewMaxLines, f.opt.promptPosition)
+	y0, y1 := f.previewFrameYLocked(height)
+	drawBoxEdges(f.term, splitX, y0, width-1, y1)
+
+	c := &previewCursor{iter: ansisgr.NewIterator(f.previewTextLocked(width, height))}
+	// Start with h y0+1 to exclude each corner rune.
+	for h := y0 + 1; h < y1; h++ {
+		f.drawPreviewRowLocked(c, h, y1, splitX, width)
+	}
+}
+
+// previewFrameYLocked returns the top and bottom rows of the preview frame.
+func (f *finder) previewFrameYLocked(height int) (y0, y1 int) {
+	y0, y1 = previewFrameY(height, f.opt.previewMaxLines, f.opt.promptPosition)
 	// Bordered mode aligns the preview frame with the list box so the match
 	// count row between list and prompt does not leave the panes staggered.
 	if f.opt.borderedLayout {
 		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, true)
 		if ly0, ly1, ok := lay.listBoxY(height); ok {
-			y0, y1 = ly0, ly1
+			return ly0, ly1
 		}
 	}
-	var idx int
-	if len(f.state.matched) == 0 {
-		idx = -1
-	} else {
+	return y0, y1
+}
+
+// previewTextLocked returns the preview for the cursor item, cached per item and terminal size.
+func (f *finder) previewTextLocked(width, height int) string {
+	idx := -1
+	if len(f.state.matched) > 0 {
 		idx = f.state.matched[f.state.y].Idx
 	}
-
-	preview := f.previewCacheText
 	if idx != f.previewCacheIdx || width != f.previewCacheWidth || height != f.previewCacheHeight {
-		preview = f.opt.previewFunc(idx, width, height)
+		f.previewCacheText = f.opt.previewFunc(idx, width, height)
 		f.previewCacheIdx = idx
 		f.previewCacheWidth = width
 		f.previewCacheHeight = height
-		f.previewCacheText = preview
 	}
+	return f.previewCacheText
+}
 
-	iter := ansisgr.NewIterator(preview)
+// previewCursor walks the preview text across rows.
+type previewCursor struct {
+	iter      *ansisgr.Iterator
+	held      rune
+	heldStyle ansisgr.Style
+	hasHeld   bool // held is a wrapped rune waiting for the next row
+	stop      bool // no more rows should get text
+}
 
-	drawBoxEdges(f.term, splitX, y0, width-1, y1)
+func (c *previewCursor) next() (rune, ansisgr.Style, bool) {
+	if c.hasHeld {
+		c.hasHeld = false
+		return c.held, c.heldStyle, true
+	}
+	return c.iter.Next()
+}
 
-	// Start with h y0+1 to exclude each corner rune.
+// drawPreviewRowLocked paints the padding and text of preview row h.
+func (f *finder) drawPreviewRowLocked(c *previewCursor, h, y1, splitX, width int) {
 	const vline = '│'
-	var wvline = runewidth.RuneWidth(vline)
+	wvline := runewidth.RuneWidth(vline)
 	leftTextCol := splitX + wvline + 1
-	var heldR rune
-	var heldStyle ansisgr.Style
-	var hasHeld bool
-	var stopPreview bool
-	for h := y0 + 1; h < y1; h++ {
-		// donePreviewLine indicates the preview string of the current line identified by h is already drawn.
-		donePreviewLine := stopPreview
-		w := splitX
-		for i := splitX; i < width; i++ {
-			switch {
-			// Left vertical line already painted by drawBoxEdges.
-			case i == splitX:
-				w += wvline
-			// Right vertical line already painted by drawBoxEdges.
-			case i == width-1:
-				w += wvline
-			// Spaces between left and right vertical lines.
-			case w == splitX+wvline, w == width-1-wvline:
-				f.term.Put(w, h, " ", styleText)
-				w++
-			default: // Preview text
-				if donePreviewLine {
-					continue
-				}
 
-				var r rune
-				var rstyle ansisgr.Style
-				var ok bool
-				if hasHeld {
-					r, rstyle, ok = heldR, heldStyle, true
-					hasHeld = false
-				} else {
-					r, rstyle, ok = iter.Next()
-				}
-				if !ok || r == '\n' {
-					// Consumed all preview characters.
-					donePreviewLine = true
-					continue
-				}
+	// lineDone means the preview text for this row is already drawn.
+	lineDone := c.stop
+	w := splitX
+	for i := splitX; i < width; i++ {
+		switch {
+		// Left vertical line already painted by drawBoxEdges.
+		case i == splitX:
+			w += wvline
+		// Right vertical line already painted by drawBoxEdges.
+		case i == width-1:
+			w += wvline
+		// Spaces between left and right vertical lines.
+		case w == splitX+wvline, w == width-1-wvline:
+			f.term.Put(w, h, " ", styleText)
+			w++
+		default: // Preview text
+			if lineDone {
+				continue
+			}
+			r, rstyle, ok := c.next()
+			if !ok || r == '\n' {
+				lineDone = true
+				continue
+			}
 
-				rw := runewidth.RuneWidth(r)
-				if w+rw > width-1-2 {
-					if f.opt.previewLineWrap {
-						if w == leftTextCol {
-							// Wide rune cannot fit on a fresh content row.
-							continue
-						}
-						if h+1 >= y1 {
-							donePreviewLine = true
-							stopPreview = true
-							continue
-						}
-						heldR, heldStyle, hasHeld = r, rstyle, true
-						donePreviewLine = true
+			rw := runewidth.RuneWidth(r)
+			if w+rw > width-1-2 {
+				if f.opt.previewLineWrap {
+					if w == leftTextCol {
+						// Wide rune cannot fit on a fresh content row.
 						continue
 					}
-
-					donePreviewLine = true
-
-					// Discard the rest of the current line.
-					consumeIterator(iter, '\n')
-
-					f.term.Put(w, h, ellipsis, styleMuted)
-					w += runewidth.StringWidth(ellipsis)
+					if h+1 >= y1 {
+						c.stop = true
+					} else {
+						c.held, c.heldStyle, c.hasHeld = r, rstyle, true
+					}
+					lineDone = true
 					continue
 				}
 
-				f.term.Put(w, h, string(r), styleFromANSI(rstyle))
-				w += rw
+				lineDone = true
+				// Discard the rest of the current line.
+				consumeIterator(c.iter, '\n')
+				f.term.Put(w, h, ellipsis, styleMuted)
+				w += runewidth.StringWidth(ellipsis)
+				continue
 			}
+
+			f.term.Put(w, h, string(r), styleFromANSI(rstyle))
+			w += rw
 		}
 	}
 }
