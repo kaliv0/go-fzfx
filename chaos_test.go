@@ -79,7 +79,7 @@ func randString(r *rand.Rand, maxRunes int) string {
 
 // TestChaos runs randomized key-event stress cases against the mocked finder.
 //
-// Example:
+// Example
 //
 //	go test -tags chaos -run '^TestChaos$' -numCases 10 -numEvents 10 .
 func TestChaos(t *testing.T) {

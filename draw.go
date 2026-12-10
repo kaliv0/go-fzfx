@@ -224,7 +224,7 @@ func previewFrameY(termHeight, maxLines int, pos promptPosition) (y0, y1 int) {
 	return termHeight - f, termHeight - 1
 }
 
-// drawCountLabel centers n/m inside the count frame content row.
+// drawCountLabel centers the matched over total count inside the count frame content row.
 func drawCountLabel(term terminal, label string, x0, x1, y int) {
 	inner := x1 - x0 - 1
 	if inner < 1 {

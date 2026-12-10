@@ -40,7 +40,7 @@ type state struct {
 	// Note that cursorX is the actual width of input runes.
 	cursorX int
 
-	// The current index of filtered items (matched).
+	// y is the current index into matched, the filtered items.
 	// The initial value is 0.
 	y int
 	// cursorY is the position of item line.
@@ -49,18 +49,17 @@ type state struct {
 
 	input []rune
 
-	// selections holds whether a key is selected or not. Each key is
-	// an index of an item (Matched.Idx). Each value represents the position
-	// which it is selected.
+	// selection maps the index of each selected item - Matched.Idx - to the
+	// order in which it was selected.
 	selection map[int]int
-	// selectionIdx holds the next index, which is used to a selection's value.
+	// selectionIdx is the order value for the next selection.
 	selectionIdx int
 }
 
 // pasteState tracks an in-progress bracketed paste.
 type pasteState struct {
 	active   bool
-	startLen int  // input length when the paste began; refilter once at the end if it changed
+	startLen int  // input length when the paste began, refilter once at the end if it changed
 	inserted bool // this paste has inserted at least one rune
 	sep      bool // a line break or tab is waiting to become a single space
 }
@@ -79,9 +78,9 @@ type finder struct {
 	lastFilterInput       string
 
 	// pendingCursorAdvance is a matched-index step queued on toward-end overscroll.
-	// Applied once matched grows past pendingAdvanceAtCount (avoids cursor jumps when the
-	// matched list changes without actually growing, e.g. due to app-level re-ranking or
-	// other hot-reload updates).
+	// Applied once matched grows past pendingAdvanceAtCount. This avoids cursor jumps when the
+	// matched list changes without actually growing, for example after app-level re-ranking or
+	// other hot-reload updates.
 	pendingCursorAdvance  int
 	pendingAdvanceAtCount int
 
@@ -313,7 +312,7 @@ func (f *finder) handlePasteMarkerLocked(ev *tcell.EventPaste) {
 }
 
 // pasteKeyLocked inserts pasted text. Runs of line breaks and tabs between pasted
-// words become one space, so a paste can never submit, toggle or cancel; other
+// words become one space, so a paste can never submit, toggle or cancel. Other
 // control keys are dropped. Ctrl-C still cancels, as a way out if the terminal
 // never sends the paste end marker.
 func (f *finder) pasteKeyLocked(ek *tcell.EventKey, lay screenLayout) error {
@@ -421,7 +420,7 @@ func (f *finder) moveCursorLocked(screenDelta int, lay screenLayout) *cursorMove
 	}
 }
 
-// toggleSelectionLocked flips the selection of the item under the cursor (multi mode only).
+// toggleSelectionLocked flips the selection of the item under the cursor. Multi mode only.
 func (f *finder) toggleSelectionLocked() {
 	if !f.opt.multi || len(f.state.matched) == 0 {
 		return
@@ -436,7 +435,7 @@ func (f *finder) toggleSelectionLocked() {
 }
 
 // typedRune returns the character a rune key event types, or 0 when it types
-// nothing (no text, or Ctrl/Alt held).
+// nothing - no text, or Ctrl or Alt held.
 func typedRune(ek *tcell.EventKey) rune {
 	if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
 		return 0
@@ -526,13 +525,14 @@ func (f *finder) editWordLocked(ek *tcell.EventKey) bool {
 	return true
 }
 
-// deleteWordLocked handles Ctrl-W and Alt-Backspace: deletes the word before
-// the cursor (plus any spaces up to the cursor) and keeps the text after it.
+// deleteWordLocked handles Ctrl-W and Alt-Backspace. It deletes the word before
+// the cursor plus any spaces up to the cursor, and keeps the text after it.
 func (f *finder) deleteWordLocked() {
 	f.deleteInputLocked(wordStartBefore(f.state.input, f.state.x), f.state.x)
 }
 
-// deleteInputLocked removes input[from:to] and puts the prompt cursor at from.
+// deleteInputLocked removes the input runes from index from up to, but not including, index to.
+// The prompt cursor moves to from.
 func (f *finder) deleteInputLocked(from, to int) {
 	s := &f.state
 	s.input = append(s.input[:from], s.input[to:]...)
@@ -710,7 +710,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	}
 }
 
-// close ends the session: it stops pending draws, then restores the terminal.
+// close ends the session. It stops pending draws, then restores the terminal.
 // Taking stateMu waits for a draw already in progress to finish.
 func (f *finder) close() {
 	f.stateMu.Lock()
@@ -748,7 +748,7 @@ func (f *finder) selectedIndices() ([]int, error) {
 
 // Find opens a fuzzy-finder UI over slice and returns the selected index.
 // slice must be a slice type or Find returns an error.
-// itemFunc maps each index to the list label; a nil itemFunc returns an error.
+// itemFunc maps each index to the list label. A nil itemFunc returns an error.
 // Returns ErrAbort when the session ends with no selection.
 func Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
 	f := &finder{}

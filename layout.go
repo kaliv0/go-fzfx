@@ -15,7 +15,7 @@ type screenLayout struct {
 }
 
 // countBoxCols is the fixed outer width of the bordered match-count frame.
-// Fits 99999/99999 with one pad column on each side inside the borders.
+// Fits two five digit counts and their separator, with one pad column on each side inside the borders.
 const countBoxCols = 15
 
 const countBoxGap = 1

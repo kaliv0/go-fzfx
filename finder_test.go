@@ -294,8 +294,8 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// TestFind_hotReloadLiveGrowth covers the Find poller path: append under the
-// hot-reload lock, wait for syncHotReloadItems → updateItems → filter, then select.
+// TestFind_hotReloadLiveGrowth covers the Find poller path. Append under the
+// hot-reload lock, wait for syncHotReloadItems -> updateItems -> filter, then select.
 func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	t.Parallel()
 
@@ -358,7 +358,7 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 			<-resultCh
 			t.Fatal("timed out waiting for hot-reload poller to observe slice growth")
 		case <-time.After(20 * time.Millisecond):
-			// Mocked terminals drain eventCh only after readKey; poke to run syncPendingFilter.
+			// Mocked terminals drain eventCh only after readKey, so poke to run syncPendingFilter.
 			term.injectKey(tcell.KeyLeft, "", tcell.ModNone)
 		}
 	}
@@ -854,7 +854,7 @@ func TestFindMulti(t *testing.T) {
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			}...),
-			// Second Tab unpins the same row; Enter falls back to the cursor item.
+			// Second Tab unpins the same row. Enter falls back to the cursor item.
 			expected: []int{2},
 		},
 		"tab pin then arrow select another": {
@@ -1127,7 +1127,6 @@ func TestBracketedPaste(t *testing.T) {
 	paste := func(text string) []step {
 		steps := []step{{ev: tcell.NewEventPaste(true)}}
 		for _, r := range text {
-			// Same events tcell's parser produces for pasted bytes (CR -> Enter, LF -> Ctrl-J, ...).
 			steps = append(steps, step{ev: tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone)})
 		}
 		return append(steps, step{ev: tcell.NewEventPaste(false)})
@@ -1195,7 +1194,7 @@ func TestBracketedPaste(t *testing.T) {
 	}
 }
 
-// finiTrackingTerm counts screen writes after Fini; real tcell panics on those.
+// finiTrackingTerm counts screen writes after Fini, which real tcell panics on.
 type finiTrackingTerm struct {
 	*terminalMock
 	fini       atomic.Bool

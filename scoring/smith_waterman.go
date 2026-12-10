@@ -37,8 +37,8 @@ func (sc *scratch) ensure(n1, n2 int) {
 // Please see https://en.wikipedia.org/wiki/Gap_penalty#Affine for additional
 // information about the affine gap penalty.
 //
-// We calculate the gap penalty by the Gotoh's algorithm, which optimizes
-// the calculation from O(M^2N) to O(MN).
+// We calculate the gap penalty with the Gotoh algorithm, which reduces
+// the calculation from M squared times N steps to M times N.
 // Please see ftp://150.128.97.71/pub/Bioinformatica/gotoh1982.pdf for more details.
 func smithWaterman(s1, s2 []rune) (int, [2]int) {
 	if len(s1) == 0 {
@@ -53,7 +53,7 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		matchScore    int32 = 5
 		mismatchScore int32 = 1
 
-		firstCharBonus int32 = 3 // The first char of s1 is equal to s2's one.
+		firstCharBonus int32 = 3 // Bonus for an s1 rune that starts s1 or follows a delimiter.
 	)
 
 	n1, n2 := len(s1), len(s2)
