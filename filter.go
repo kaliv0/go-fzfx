@@ -50,7 +50,17 @@ func (f *finder) updateItems(items []string, allMatched []matching.Matched) {
 	}
 
 	f.stateMu.Unlock()
-	f.eventCh <- struct{}{}
+	f.requestRefilter()
+}
+
+// requestRefilter queues a refilter without blocking. A full queue already holds
+// pending refilters, and each one reads the latest state, so dropping is safe.
+func (f *finder) requestRefilter() {
+	select {
+	case f.eventCh <- struct{}{}:
+	default:
+		// Queue full -> drop instead of blocking, a queued refilter already covers this change.
+	}
 }
 
 func (f *finder) notifyFilter(query string, matchCount int) {

@@ -1243,3 +1243,27 @@ func TestNoDrawAfterClose(t *testing.T) {
 		t.Errorf("%d screen writes after Fini", n)
 	}
 }
+
+func TestRefilterRequestsDoNotBlockOnFullQueue(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c"}
+	f, term := initTestFinderTerm(t, items[:2], defaultOption)
+	for len(f.eventCh) < cap(f.eventCh) {
+		f.eventCh <- struct{}{}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.updateItems(items, allMatchedFor(items))
+		term.pushEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+		_ = f.readKey(context.Background())
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("refilter request blocked on a full queue")
+	}
+}

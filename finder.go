@@ -273,7 +273,7 @@ func (f *finder) readKey(ctx context.Context) error {
 		f.notifyCursor(cursor.query, cursor.index, cursor.matchCount, cursor.moved)
 	}
 	if refilter {
-		f.eventCh <- struct{}{}
+		f.requestRefilter()
 	}
 	return err
 }
@@ -632,7 +632,11 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 		opt.hotReloadLock.Unlock()
 
 		go func() {
-			<-inited
+			select {
+			case <-inited:
+			case <-ctx.Done():
+				return
+			}
 
 			prev := len(items)
 			for {
