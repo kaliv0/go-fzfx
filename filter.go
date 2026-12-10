@@ -124,80 +124,101 @@ func syncHotReloadItems(cached []string, prev, curr int, itemFunc func(int) stri
 }
 
 func (f *finder) filter() {
-	f.stateMu.RLock()
-	input := string(f.state.input)
-	items := f.state.items
-	prevMatched := f.state.matched
-	allMatched := f.state.allMatched
-	itemCountAtLast := f.itemCountAtLastFilter
-	lastInput := f.lastFilterInput
-	mode := matching.Mode(f.opt.mode)
-	strategy := matching.MatchStrategy(f.opt.matchStrategy)
-	f.stateMu.RUnlock()
-
+	snap := f.filterSnapshot()
 	// Scoring runs without holding stateMu - FindAll may take a long time.
-	var matchedItems []matching.Matched
-	scoredLen := len(items)
-	matchOpts := []matching.Option{matching.WithMode(mode), matching.WithMatchStrategy(strategy)}
-	switch {
-	case len(input) == 0:
-		// Copy - matched must not share backing with allMatched.
-		matchedItems = append([]matching.Matched(nil), allMatched...)
-	case input == lastInput && len(items) > itemCountAtLast:
-		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matchOpts...)
-		matchedItems = matching.MergeMatched(prevMatched, suffix)
-	case lastInput != "" && strings.HasPrefix(input, lastInput) && len(input) > len(lastInput) && len(items) == itemCountAtLast:
-		matchedItems = matching.FindAllMatched(input, items, prevMatched, matchOpts...)
-	case lastInput != "" && strings.HasPrefix(input, lastInput) && len(input) > len(lastInput) && len(items) > itemCountAtLast:
-		narrowed := matching.FindAllMatched(input, items, prevMatched, matchOpts...)
-		suffix := matching.FindAllFrom(input, items, itemCountAtLast, matchOpts...)
-		matchedItems = matching.MergeMatched(narrowed, suffix)
-	default:
-		matchedItems = matching.FindAll(input, items, matchOpts...)
-	}
+	matched := scoreMatches(snap)
 
 	f.stateMu.Lock()
-	n := 0
-	notify := false
-	defer func() {
-		f.stateMu.Unlock()
-		if notify {
-			f.notifyFilter(input, n)
-		}
-	}()
+	applied := f.applyMatchesLocked(snap, matched)
+	n := len(f.state.matched)
+	f.stateMu.Unlock()
 
-	// Drop stale scores if items or input changed while unlocked.
-	if string(f.state.input) != input || !sameItems(f.state.items, items) {
-		return
+	if applied {
+		f.notifyFilter(snap.input, n)
 	}
-	notify = true
+}
 
-	queryChanged := input != lastInput
-	f.state.matched = matchedItems
-	f.itemCountAtLastFilter = scoredLen
-	f.lastFilterInput = input
+// filterSnapshot is the state a filter pass scores against.
+type filterSnapshot struct {
+	input           string
+	lastInput       string
+	items           []string
+	prevMatched     []matching.Matched
+	allMatched      []matching.Matched
+	itemCountAtLast int
+	opts            []matching.Option
+}
+
+func (f *finder) filterSnapshot() filterSnapshot {
+	f.stateMu.RLock()
+	defer f.stateMu.RUnlock()
+	return filterSnapshot{
+		input:           string(f.state.input),
+		lastInput:       f.lastFilterInput,
+		items:           f.state.items,
+		prevMatched:     f.state.matched,
+		allMatched:      f.state.allMatched,
+		itemCountAtLast: f.itemCountAtLastFilter,
+		opts: []matching.Option{
+			matching.WithMode(matching.Mode(f.opt.mode)),
+			matching.WithMatchStrategy(matching.MatchStrategy(f.opt.matchStrategy)),
+		},
+	}
+}
+
+// scoreMatches scores the snapshot, reusing the previous pass when only items were appended or the query grew.
+func scoreMatches(s filterSnapshot) []matching.Matched {
+	grown := len(s.items) > s.itemCountAtLast
+	narrowed := s.lastInput != "" && len(s.input) > len(s.lastInput) && strings.HasPrefix(s.input, s.lastInput)
+	switch {
+	case s.input == "":
+		// Copy - matched must not share backing with allMatched.
+		return append([]matching.Matched(nil), s.allMatched...)
+	case s.input == s.lastInput && grown:
+		suffix := matching.FindAllFrom(s.input, s.items, s.itemCountAtLast, s.opts...)
+		return matching.MergeMatched(s.prevMatched, suffix)
+	case narrowed && len(s.items) == s.itemCountAtLast:
+		return matching.FindAllMatched(s.input, s.items, s.prevMatched, s.opts...)
+	case narrowed && grown:
+		narrowedMatched := matching.FindAllMatched(s.input, s.items, s.prevMatched, s.opts...)
+		suffix := matching.FindAllFrom(s.input, s.items, s.itemCountAtLast, s.opts...)
+		return matching.MergeMatched(narrowedMatched, suffix)
+	default:
+		return matching.FindAll(s.input, s.items, s.opts...)
+	}
+}
+
+// applyMatchesLocked stores matched unless items or input changed while scoring.
+func (f *finder) applyMatchesLocked(s filterSnapshot, matched []matching.Matched) bool {
+	if string(f.state.input) != s.input || !sameItems(f.state.items, s.items) {
+		return false
+	}
+	f.state.matched = matched
+	f.itemCountAtLastFilter = len(s.items)
+	f.lastFilterInput = s.input
 	// Invalidate preview cache so the next draw refetches text for the current selection.
 	f.previewCacheWidth = -1
+	f.placeCursorLocked(s.input != s.lastInput)
+	return true
+}
 
-	if len(f.state.matched) == 0 {
+// placeCursorLocked keeps the cursor valid for the new match list.
+func (f *finder) placeCursorLocked(queryChanged bool) {
+	count := len(f.state.matched)
+	if count == 0 {
 		f.state.cursorY = 0
 		f.state.y = 0
-		f.pendingCursorAdvance = 0
-		f.pendingAdvanceAtCount = 0
+		f.clearPendingAdvanceLocked()
 		return
 	}
 
 	// Single-select - move cursor to the first preselected item still in matched.
 	if !f.opt.multi {
-		for i, m := range f.state.matched {
-			if f.opt.preselected(m.Idx) {
-				f.state.y = i
-				f.state.cursorY = min(i, len(f.state.matched)-1)
-				f.pendingCursorAdvance = 0
-				f.pendingAdvanceAtCount = 0
-				n = len(f.state.matched)
-				return
-			}
+		if i := slices.IndexFunc(f.state.matched, func(m matching.Matched) bool { return f.opt.preselected(m.Idx) }); i >= 0 {
+			f.state.y = i
+			f.state.cursorY = i
+			f.clearPendingAdvanceLocked()
+			return
 		}
 	}
 
@@ -206,34 +227,38 @@ func (f *finder) filter() {
 		// Fresh query - selection starts at the top of the new match list.
 		f.state.y = 0
 		f.state.cursorY = 0
-		f.pendingCursorAdvance = 0
-		f.pendingAdvanceAtCount = 0
-	case f.state.cursorY >= len(f.state.matched):
-		f.state.cursorY = len(f.state.matched) - 1
-		f.state.y = len(f.state.matched) - 1
-	case f.state.y >= len(f.state.matched):
-		f.state.y = len(f.state.matched) - 1
-	default:
+		f.clearPendingAdvanceLocked()
+	case f.state.cursorY >= count:
+		f.state.cursorY = count - 1
+		f.state.y = count - 1
+	case f.state.y >= count:
+		f.state.y = count - 1
 	}
+	f.applyPendingAdvanceLocked()
+}
 
-	// Honor toward-end overscroll once hot-reload append grows the match list.
-	if f.pendingCursorAdvance > 0 && len(f.state.matched) > f.pendingAdvanceAtCount {
-		last := len(f.state.matched) - 1
-		if f.state.y < last {
-			adv := min(f.pendingCursorAdvance, last-f.state.y)
-			f.state.y += adv
-			_, height := f.term.Size()
-			lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
-			maxCursorY := min(lay.maxCursorY, last)
-			if maxCursorY >= 0 {
-				f.state.cursorY += min(adv, maxCursorY-f.state.cursorY)
-			}
+// applyPendingAdvanceLocked honors toward-end overscroll once hot-reload append grows the match list.
+func (f *finder) applyPendingAdvanceLocked() {
+	if f.pendingCursorAdvance <= 0 || len(f.state.matched) <= f.pendingAdvanceAtCount {
+		return
+	}
+	last := len(f.state.matched) - 1
+	if f.state.y < last {
+		adv := min(f.pendingCursorAdvance, last-f.state.y)
+		f.state.y += adv
+		_, height := f.term.Size()
+		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+		maxCursorY := min(lay.maxCursorY, last)
+		if maxCursorY >= 0 {
+			f.state.cursorY += min(adv, maxCursorY-f.state.cursorY)
 		}
-		f.pendingCursorAdvance = 0
-		f.pendingAdvanceAtCount = 0
 	}
+	f.clearPendingAdvanceLocked()
+}
 
-	n = len(f.state.matched)
+func (f *finder) clearPendingAdvanceLocked() {
+	f.pendingCursorAdvance = 0
+	f.pendingAdvanceAtCount = 0
 }
 
 func (f *finder) syncPendingFilter() {

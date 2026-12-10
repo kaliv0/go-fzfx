@@ -398,8 +398,7 @@ func (f *finder) moveCursorLocked(screenDelta int, lay screenLayout) *cursorMove
 	f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
 	moved := f.state.y != prevY
 
-	f.pendingCursorAdvance = 0
-	f.pendingAdvanceAtCount = 0
+	f.clearPendingAdvanceLocked()
 	if !moved {
 		step := screenDelta
 		if lay.promptTop {
