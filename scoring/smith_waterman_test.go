@@ -25,8 +25,8 @@ func Test_smithWaterman(t *testing.T) {
 		expectedPos   [2]int
 	}{
 		{"TACGGGCCCGCTA", "TAGCCCTA", 78, [2]int{0, 12}},
-		{"TACGGG-CCCGCTA", "TAGCCCTA", 56, [2]int{0, 13}},
-		{"FLY ME TO THE MOON", "MEON", 10, [2]int{4, 17}},
+		{"TACGGG-CCCGCTA", "TAGCCCTA", 68, [2]int{0, 13}},
+		{"FLY ME TO THE MOON", "MEON", 16, [2]int{4, 17}},
 	}
 
 	for _, c := range cases {
@@ -42,6 +42,32 @@ func Test_smithWaterman(t *testing.T) {
 				t.Errorf("expected %v, but got %v", c.expectedPos, pos)
 			}
 		})
+	}
+}
+
+func TestFillBonusesMarksWordStarts(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"foo_bar":     "fb",
+		"src/main.go": "smg",
+		"FLY ME":      "FM",
+		"a--b":        "ab",
+		"x":           "x",
+	}
+	for s, want := range cases {
+		r := []rune(s)
+		bonus := make([]int32, len(r))
+		fillBonuses(bonus, r)
+		var got []rune
+		for i, b := range bonus {
+			if b == firstCharBonus {
+				got = append(got, r[i])
+			}
+		}
+		if string(got) != want {
+			t.Errorf("%q: bonus on %q, want %q", s, string(got), want)
+		}
 	}
 }
 

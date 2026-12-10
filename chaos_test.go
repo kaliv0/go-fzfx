@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
-
 )
 
 var (
@@ -79,7 +78,7 @@ func randString(r *rand.Rand, maxRunes int) string {
 
 // TestChaos runs randomized key-event stress cases against the mocked finder.
 //
-// Example:
+// Example
 //
 //	go test -tags chaos -run '^TestChaos$' -numCases 10 -numEvents 10 .
 func TestChaos(t *testing.T) {
@@ -129,7 +128,7 @@ func TestChaos(t *testing.T) {
 			// Per-case copy so hot-reload appends do not mutate the package fixture.
 			items := slices.Clone(tracks)
 
-			finder, term := NewWithMockedTerminal()
+			finder, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			term.setEvents(events...)

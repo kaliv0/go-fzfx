@@ -39,7 +39,7 @@ func initTestFinder(t *testing.T, items []string, opt opt) *finder {
 
 func initTestFinderTerm(t *testing.T, items []string, opt opt) (*finder, *terminalMock) {
 	t.Helper()
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), opt); err != nil {
 		t.Fatalf("initFinder: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestOnFilter_exitPaths(t *testing.T) {
 func TestOnFilter_afterUnlock(t *testing.T) {
 	t.Parallel()
 
-	f, _ := NewWithMockedTerminal()
+	f, _ := newMockedFinder()
 	opt := defaultOption
 	done := make(chan struct{})
 	opt.onFilter = func(query string, matchCount int) {
@@ -305,7 +305,7 @@ func TestOnCursor_afterUnlock(t *testing.T) {
 
 	items := []string{"alpha", "beta", "gamma"}
 	opt := defaultOption
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	done := make(chan struct{})
 	opt.onCursor = func(query string, cursorIndex, matchCount int, moved bool) {
 		locked := make(chan struct{})
@@ -388,7 +388,7 @@ func TestOnCursor_typingDoesNotFire(t *testing.T) {
 	assertOnCursorCalls(t, mu, calls, 0)
 }
 
-// Tab toggles the pin and leaves y/cursorY alone, so OnCursor must not run.
+// Tab toggles the pin and leaves y and cursorY alone, so OnCursor must not run.
 func TestReadKey_tabPins(t *testing.T) {
 	t.Parallel()
 
@@ -1070,7 +1070,7 @@ func TestFilter_sameQueryGrowthKeepsCursor(t *testing.T) {
 	y, cursorY := f.state.y, f.state.cursorY
 	f.stateMu.RUnlock()
 
-	// Same query must not force-reset to top; slot may point at a different Idx after re-sort.
+	// Same query must not force-reset to top. The slot may point at a different Idx after re-sort.
 	if y != 1 || cursorY != 1 {
 		t.Fatalf("same-query growth y=%d cursorY=%d, want 1,1 (no force reset)", y, cursorY)
 	}

@@ -135,7 +135,7 @@ func TestDrawPreview_cache(t *testing.T) {
 
 			var calls int
 			var lastIdx, lastW, lastH int
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			opt := defaultOption
 			opt.previewFunc = func(i, width, height int) string {
 				calls++

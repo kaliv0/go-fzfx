@@ -13,4 +13,5 @@ type terminal interface {
 	ShowCursor(x int, y int)
 	Size() (int, int)
 	EventQ() chan tcell.Event
+	EnablePaste()
 }

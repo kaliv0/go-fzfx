@@ -22,7 +22,9 @@ import "github.com/kaliv0/go-fzfx"
 ## Platform and errors
 
 - Supported: Linux, macOS. Elsewhere `Find` / `FindMulti` return `ErrUnsupportedPlatform`.
-- Esc / abort with no selection -> `ErrAbort`.
+- Esc, Ctrl-C, Ctrl-D, or Enter with no matches -> `ErrAbort`.
+- Prompt keys follow the shell: word movement, Ctrl-W, Ctrl-U, Ctrl-K. Ctrl-P / Ctrl-N move the selection.
+- Pasted text is inserted as query text. Line breaks become spaces, so a paste never accepts or cancels.
 - APIs are not goroutine-safe. Run one finder session at a time on a given finder path.
 - Needs a real interactive terminal for production use. There is no public mock/terminal-test API — in-repo UI tests use unexported helpers only.
 

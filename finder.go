@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -41,7 +41,7 @@ type state struct {
 	// Note that cursorX is the actual width of input runes.
 	cursorX int
 
-	// The current index of filtered items (matched).
+	// y is the current index into matched, the filtered items.
 	// The initial value is 0.
 	y int
 	// cursorY is the position of item line.
@@ -50,12 +50,19 @@ type state struct {
 
 	input []rune
 
-	// selections holds whether a key is selected or not. Each key is
-	// an index of an item (Matched.Idx). Each value represents the position
-	// which it is selected.
+	// selection maps the index of each selected item - Matched.Idx - to the
+	// order in which it was selected.
 	selection map[int]int
-	// selectionIdx holds the next index, which is used to a selection's value.
+	// selectionIdx is the order value for the next selection.
 	selectionIdx int
+}
+
+// pasteState tracks an in-progress bracketed paste.
+type pasteState struct {
+	active   bool
+	startLen int  // input length when the paste began, refilter once at the end if it changed
+	inserted bool // this paste has inserted at least one rune
+	sep      bool // a line break or tab is waiting to become a single space
 }
 
 type finder struct {
@@ -72,9 +79,9 @@ type finder struct {
 	lastFilterInput       string
 
 	// pendingCursorAdvance is a matched-index step queued on toward-end overscroll.
-	// Applied once matched grows past pendingAdvanceAtCount (avoids cursor jumps when the
-	// matched list changes without actually growing, e.g. due to app-level re-ranking or
-	// other hot-reload updates).
+	// Applied once matched grows past pendingAdvanceAtCount. This avoids cursor jumps when the
+	// matched list changes without actually growing, for example after app-level re-ranking or
+	// other hot-reload updates.
 	pendingCursorAdvance  int
 	pendingAdvanceAtCount int
 
@@ -83,112 +90,135 @@ type finder struct {
 	previewCacheHeight int
 	previewCacheText   string
 
+	paste pasteState
+
+	// closed is set under stateMu when the session ends. A draw timer that fires
+	// after that must not touch the screen, which Fini has already torn down.
+	closed bool
+
 	// syncUI is true when a mocked terminal is installed. Draw and event filter run inline.
 	syncUI bool
 }
 
-func newFinder() *finder {
-	return &finder{}
-}
-
 func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt) error {
 	if f.term == nil {
-		switch runtime.GOOS {
-		case "linux", "darwin":
-		default:
-			return ErrUnsupportedPlatform
+		if err := f.openTerminal(); err != nil {
+			return err
 		}
-		screen, err := tcell.NewScreen()
-		if err != nil {
-			return fmt.Errorf("failed to new screen: %w", err)
-		}
-		f.term = screen
-		if err := f.term.Init(); err != nil {
-			return fmt.Errorf("failed to initialize screen: %w", err)
-		}
-		f.termEventsChan = f.term.EventQ()
 	}
+	// Bracketed paste lets pasted line breaks and Esc be told apart from real key presses.
+	f.term.EnablePaste()
 
 	f.opt = &opt
-	f.state = state{}
+	f.state = state{
+		items:      items,
+		allMatched: matched,
+		// Copy so later in-place matched edits cannot corrupt allMatched.
+		matched: append([]matching.Matched(nil), matched...),
+	}
 	f.itemCountAtLastFilter = 0
 	f.lastFilterInput = ""
-	f.pendingCursorAdvance = 0
-	f.pendingAdvanceAtCount = 0
+	f.clearPendingAdvanceLocked()
 	f.previewCacheIdx = 0
 	f.previewCacheWidth = -1
 	f.previewCacheHeight = -1
 	f.previewCacheText = ""
+	f.paste = pasteState{}
+	f.closed = false
 
-	var cursorPositioned bool
-	if opt.multi {
-		f.state.selection = map[int]int{}
-		f.state.selectionIdx = 1
-
-		// Apply preselection
-		for i := range items {
-			if opt.preselected(i) {
-				f.state.selection[i] = f.state.selectionIdx
-				f.state.selectionIdx++
-			}
-		}
-	} else {
-		// In non-multi mode, set the cursor position to the first preselected item
-		for i := range items {
-			if opt.preselected(i) {
-				cursorPositioned = true
-				// Find the matched item index
-				for j, m := range matched {
-					if m.Idx == i {
-						f.state.y = j
-						f.state.cursorY = min(j, len(matched)-1)
-						break
-					}
-				}
-				break // Only use the first preselected item
-			}
-		}
-	}
-
-	f.state.items = items
-	f.state.allMatched = matched
-	// Copy so later in-place matched edits cannot corrupt allMatched.
-	f.state.matched = append([]matching.Matched(nil), matched...)
-
-	// If no preselected item is found and beginAtTop is true, set the cursor to the last item.
-	// Clamp cursorY to the item band so the far-from-prompt row stays on screen.
-	if !cursorPositioned && opt.beginAtTop && len(f.state.matched) > 0 {
-		last := len(f.state.matched) - 1
-		f.state.y = last
-		_, height := f.term.Size()
-		lay := newScreenLayout(height, len(opt.header) > 0, opt.promptPosition, opt.borderedLayout)
-		if lay.maxCursorY < 0 {
-			f.state.cursorY = 0
-		} else {
-			f.state.cursorY = min(last, lay.maxCursorY)
-		}
+	if !f.applyPreselection() && opt.beginAtTop {
+		f.moveCursorToFarEnd()
 	}
 
 	if !f.syncUI {
-		f.drawTimer = time.AfterFunc(0, func() {
-			f.stateMu.Lock()
-			f.drawLocked()
-			f.drawPreviewLocked()
-			f.stateMu.Unlock()
-			f.term.Show()
-		})
-		f.drawTimer.Stop()
+		f.drawTimer = f.newDrawTimer()
 	}
 	f.eventCh = make(chan struct{}, 30) // A large value
 
 	if opt.query != "" {
 		f.state.input = []rune(opt.query)
 		f.state.cursorX = runewidth.StringWidth(opt.query)
-		f.state.x = len(opt.query)
+		f.state.x = len(f.state.input)
 		f.filter()
 	}
 
 	return nil
+}
+
+// openTerminal creates and initializes the tcell screen.
+func (f *finder) openTerminal() error {
+	switch runtime.GOOS {
+	case "linux", "darwin":
+	default:
+		return ErrUnsupportedPlatform
+	}
+	screen, err := tcell.NewScreen()
+	if err != nil {
+		return fmt.Errorf("failed to new screen: %w", err)
+	}
+	f.term = screen
+	if err := f.term.Init(); err != nil {
+		return fmt.Errorf("failed to initialize screen: %w", err)
+	}
+	f.termEventsChan = f.term.EventQ()
+	return nil
+}
+
+// applyPreselection selects preselected items, or puts the single-select cursor on the first one.
+func (f *finder) applyPreselection() (cursorPositioned bool) {
+	s := &f.state
+	if f.opt.multi {
+		s.selection = map[int]int{}
+		s.selectionIdx = 1
+		for i := range s.items {
+			if f.opt.preselected(i) {
+				s.selection[i] = s.selectionIdx
+				s.selectionIdx++
+			}
+		}
+		return false
+	}
+
+	for i := range s.items {
+		if !f.opt.preselected(i) {
+			continue
+		}
+		if j := slices.IndexFunc(s.matched, func(m matching.Matched) bool { return m.Idx == i }); j >= 0 {
+			s.y = j
+			s.cursorY = j
+		}
+		return true
+	}
+	return false
+}
+
+// moveCursorToFarEnd puts the cursor on the last match, keeping its row on screen.
+func (f *finder) moveCursorToFarEnd() {
+	if len(f.state.matched) == 0 {
+		return
+	}
+	last := len(f.state.matched) - 1
+	f.state.y = last
+	_, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+	f.state.cursorY = max(0, min(last, lay.maxCursorY))
+}
+
+// newDrawTimer returns a stopped timer that redraws the screen when reset.
+func (f *finder) newDrawTimer() *time.Timer {
+	t := time.AfterFunc(0, func() {
+		f.stateMu.Lock()
+		if f.closed {
+			f.stateMu.Unlock()
+			return
+		}
+		f.drawLocked()
+		f.drawPreviewLocked()
+		f.stateMu.Unlock()
+		f.term.Show()
+	})
+	t.Stop()
+	return t
 }
 
 // promptInputMaxWidth is the max StringWidth for the query line.
@@ -235,60 +265,155 @@ func inputFitsRune(input []rune, r rune, maxWidth int) bool {
 // errEntered in case of enter key, and a context error when the passed
 // context is cancelled.
 func (f *finder) readKey(ctx context.Context) error {
-	f.stateMu.RLock()
-	prevInputLen := len(f.state.input)
-	f.stateMu.RUnlock()
-	defer func() {
-		f.stateMu.RLock()
-		currentInputLen := len(f.state.input)
-		f.stateMu.RUnlock()
-		if prevInputLen != currentInputLen {
-			f.eventCh <- struct{}{}
-		}
-	}()
-
 	var e tcell.Event
-
 	select {
-	case ee := <-f.termEventsChan:
-		e = ee
+	case e = <-f.termEventsChan:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
 	f.stateMu.Lock()
-	notify := false
-	var q string
-	var cursorIdx, matchCount int
-	var moved bool
-	defer func() {
-		f.stateMu.Unlock()
-		if notify {
-			f.notifyCursor(q, cursorIdx, matchCount, moved)
-		}
-	}()
-
-	_, screenHeight := f.term.Size()
-	matchedLinesCount := len(f.state.matched)
-	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
-	pageScrollBy := lay.pageScrollBy
-	snapCursor := func(didMove bool) {
-		notify = true
-		moved = didMove
-		q = string(f.state.input)
-		cursorIdx = f.state.y
-		matchCount = len(f.state.matched)
+	prevInputLen := len(f.state.input)
+	if f.paste.active {
+		// Compare against the input before the paste, so a paste refilters once, at its end.
+		prevInputLen = f.paste.startLen
 	}
-	moveAndSnap := func(screenDelta int) {
-		prevY := f.state.y
-		f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
-		didMove := f.state.y != prevY
-		snapCursor(didMove)
-		f.pendingCursorAdvance = 0
-		f.pendingAdvanceAtCount = 0
-		if didMove {
-			return
+	cursor, err := f.handleEventLocked(e)
+	refilter := !f.paste.active && len(f.state.input) != prevInputLen
+	f.stateMu.Unlock()
+
+	if cursor != nil {
+		f.notifyCursor(cursor.query, cursor.index, cursor.matchCount, cursor.moved)
+	}
+	if refilter {
+		f.requestRefilter()
+	}
+	return err
+}
+
+// cursorMove is a cursor step to report via WithOnCursor once stateMu is released.
+type cursorMove struct {
+	query      string
+	index      int
+	matchCount int
+	moved      bool
+}
+
+// handleEventLocked applies e to the finder state. Caller holds stateMu.
+// It returns the cursor move to report, if any, and ErrAbort or errEntered
+// for keys that end the session.
+func (f *finder) handleEventLocked(e tcell.Event) (*cursorMove, error) {
+	switch ev := e.(type) {
+	case *tcell.EventResize:
+		f.handleResizeLocked()
+	case *tcell.EventPaste:
+		f.handlePasteMarkerLocked(ev)
+	case *tcell.EventKey:
+		return f.handleKeyLocked(ev)
+	}
+	return nil, nil
+}
+
+// handlePasteMarkerLocked starts or ends a bracketed paste.
+func (f *finder) handlePasteMarkerLocked(ev *tcell.EventPaste) {
+	if ev.End() {
+		f.paste.active = false
+		return
+	}
+	if !f.paste.active {
+		f.paste = pasteState{active: true, startLen: len(f.state.input)}
+	}
+}
+
+// pasteKeyLocked inserts pasted text. Runs of line breaks and tabs between pasted
+// words become one space, so a paste can never submit, toggle or cancel. Other
+// control keys are dropped. Ctrl-C still cancels, as a way out if the terminal
+// never sends the paste end marker.
+func (f *finder) pasteKeyLocked(ek *tcell.EventKey, lay screenLayout) error {
+	switch ek.Key() {
+	case tcell.KeyCtrlC:
+		return ErrAbort
+	case tcell.KeyEnter, tcell.KeyCtrlJ, tcell.KeyTab:
+		f.paste.sep = f.paste.inserted
+	case tcell.KeyRune:
+		r := typedRune(ek)
+		if r == 0 {
+			return nil
 		}
+		if f.paste.sep {
+			f.insertRuneLocked(' ', lay)
+			f.paste.sep = false
+		}
+		f.insertRuneLocked(r, lay)
+		f.paste.inserted = true
+	}
+	return nil
+}
+
+// handleResizeLocked clamps the cursor row and prompt input to the new screen size.
+func (f *finder) handleResizeLocked() {
+	f.term.Clear()
+
+	width, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+	if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
+		f.state.cursorY = lay.maxCursorY
+	}
+
+	maxLineWidth := promptInputMaxWidth(width, height, f.opt, lay)
+	if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
+		f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
+		f.state.x = len(f.state.input)
+		f.state.cursorX = runewidth.StringWidth(string(f.state.input))
+	}
+}
+
+func (f *finder) handleKeyLocked(ek *tcell.EventKey) (*cursorMove, error) {
+	_, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+
+	if f.paste.active {
+		return nil, f.pasteKeyLocked(ek, lay)
+	}
+	if f.editWordLocked(ek) {
+		return nil, nil
+	}
+
+	switch ek.Key() {
+	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
+		return nil, ErrAbort
+	case tcell.KeyEnter:
+		return nil, errEntered
+	case tcell.KeyUp, tcell.KeyCtrlP:
+		return f.moveCursorLocked(1, lay), nil
+	case tcell.KeyDown, tcell.KeyCtrlN:
+		return f.moveCursorLocked(-1, lay), nil
+	case tcell.KeyPgUp:
+		return f.moveCursorLocked(lay.pageScrollBy, lay), nil
+	case tcell.KeyPgDn:
+		return f.moveCursorLocked(-lay.pageScrollBy, lay), nil
+	case tcell.KeyTab:
+		f.toggleSelectionLocked()
+	case tcell.KeyRune:
+		if r := typedRune(ek); r != 0 {
+			f.insertRuneLocked(r, lay)
+		}
+	default:
+		f.editInputLocked(ek.Key())
+	}
+	return nil, nil
+}
+
+// moveCursorLocked moves the cursor by screenDelta rows and returns the move to report.
+// Pushing past the last match queues a pending advance, applied once the list grows.
+func (f *finder) moveCursorLocked(screenDelta int, lay screenLayout) *cursorMove {
+	matchedLinesCount := len(f.state.matched)
+	prevY := f.state.y
+	f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
+	moved := f.state.y != prevY
+
+	f.clearPendingAdvanceLocked()
+	if !moved {
 		step := screenDelta
 		if lay.promptTop {
 			step = -screenDelta
@@ -300,134 +425,161 @@ func (f *finder) readKey(ctx context.Context) error {
 		}
 	}
 
-	if _, ok := e.(*tcell.EventResize); ok {
-		f.term.Clear()
+	return &cursorMove{
+		query:      string(f.state.input),
+		index:      f.state.y,
+		matchCount: len(f.state.matched),
+		moved:      moved,
+	}
+}
 
-		width, height := f.term.Size()
-		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
-		if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
-			f.state.cursorY = lay.maxCursorY
-		}
+// toggleSelectionLocked flips the selection of the item under the cursor. Multi mode only.
+func (f *finder) toggleSelectionLocked() {
+	if !f.opt.multi || len(f.state.matched) == 0 {
+		return
+	}
+	idx := f.state.matched[f.state.y].Idx
+	if _, ok := f.state.selection[idx]; ok {
+		delete(f.state.selection, idx)
+		return
+	}
+	f.state.selection[idx] = f.state.selectionIdx
+	f.state.selectionIdx++
+}
 
-		maxLineWidth := promptInputMaxWidth(width, height, f.opt, lay)
-		if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
-			f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
-			f.state.x = len(f.state.input)
-			f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-		}
-		return nil
+// typedRune returns the character a rune key event types, or 0 when it types
+// nothing - no text, or Ctrl or Alt held.
+func typedRune(ek *tcell.EventKey) rune {
+	if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
+		return 0
+	}
+	r, _ := utf8.DecodeRuneInString(ek.Str())
+	if r == utf8.RuneError {
+		return 0
+	}
+	return r
+}
+
+// insertRuneLocked inserts r at the prompt cursor if it fits the prompt width.
+func (f *finder) insertRuneLocked(r rune, lay screenLayout) {
+	width, height := f.term.Size()
+	if !inputFitsRune(f.state.input, r, promptInputMaxWidth(width, height, f.opt, lay)) {
+		return
 	}
 
-	ek, ok := e.(*tcell.EventKey)
-	if !ok {
-		return nil
-	}
+	x := f.state.x
+	f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
+	f.state.cursorX += runewidth.RuneWidth(r)
+	f.state.x++
+}
 
-	switch ek.Key() {
-	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
-		return ErrAbort
+// editInputLocked applies prompt-editing keys. Other keys are ignored.
+func (f *finder) editInputLocked(key tcell.Key) {
+	s := &f.state
+	switch key {
 	case tcell.KeyBackspace:
-		if len(f.state.input) == 0 {
-			return nil
+		if s.x == 0 {
+			return
 		}
-		if f.state.x == 0 {
-			return nil
-		}
-		x := f.state.x
-		f.state.cursorX -= runewidth.RuneWidth(f.state.input[x-1])
-		f.state.x--
-		f.state.input = append(f.state.input[:x-1], f.state.input[x:]...)
+		x := s.x
+		s.cursorX -= runewidth.RuneWidth(s.input[x-1])
+		s.x--
+		s.input = append(s.input[:x-1], s.input[x:]...)
 	case tcell.KeyDelete:
-		if f.state.x == len(f.state.input) {
-			return nil
+		if s.x == len(s.input) {
+			return
 		}
-		x := f.state.x
-
-		f.state.input = append(f.state.input[:x], f.state.input[x+1:]...)
-	case tcell.KeyEnter:
-		return errEntered
+		s.input = append(s.input[:s.x], s.input[s.x+1:]...)
 	case tcell.KeyLeft, tcell.KeyCtrlB:
-		if f.state.x > 0 {
-			f.state.cursorX -= runewidth.RuneWidth(f.state.input[f.state.x-1])
-			f.state.x--
+		if s.x > 0 {
+			s.cursorX -= runewidth.RuneWidth(s.input[s.x-1])
+			s.x--
 		}
 	case tcell.KeyRight, tcell.KeyCtrlF:
-		if f.state.x < len(f.state.input) {
-			f.state.cursorX += runewidth.RuneWidth(f.state.input[f.state.x])
-			f.state.x++
+		if s.x < len(s.input) {
+			s.cursorX += runewidth.RuneWidth(s.input[s.x])
+			s.x++
 		}
 	case tcell.KeyCtrlA, tcell.KeyHome:
-		f.state.cursorX = 0
-		f.state.x = 0
+		s.cursorX = 0
+		s.x = 0
 	case tcell.KeyCtrlE, tcell.KeyEnd:
-		f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-		f.state.x = len(f.state.input)
+		s.cursorX = runewidth.StringWidth(string(s.input))
+		s.x = len(s.input)
 	case tcell.KeyCtrlW:
-		in := f.state.input[:f.state.x]
-		inStr := string(in)
-		pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
-		if pos == -1 {
-			f.state.input = []rune{}
-			f.state.cursorX = 0
-			f.state.x = 0
-			return nil
-		}
-		pos = utf8.RuneCountInString(inStr[:pos])
-		newIn := f.state.input[:pos+1]
-		f.state.input = newIn
-		f.state.cursorX = runewidth.StringWidth(string(newIn))
-		f.state.x = len(newIn)
+		f.deleteWordLocked()
 	case tcell.KeyCtrlU:
-		f.state.input = f.state.input[f.state.x:]
-		f.state.cursorX = 0
-		f.state.x = 0
-	case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
-		moveAndSnap(1)
-	case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
-		moveAndSnap(-1)
-	case tcell.KeyPgUp:
-		moveAndSnap(pageScrollBy)
-	case tcell.KeyPgDn:
-		moveAndSnap(-pageScrollBy)
-	case tcell.KeyTab:
-		if !f.opt.multi {
-			return nil
-		}
-		if matchedLinesCount == 0 {
-			return nil
-		}
-		idx := f.state.matched[f.state.y].Idx
-		if _, ok := f.state.selection[idx]; ok {
-			delete(f.state.selection, idx)
-		} else {
-			f.state.selection[idx] = f.state.selectionIdx
-			f.state.selectionIdx++
-		}
-	case tcell.KeyRune:
-		if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
-			return nil
-		}
-		r := rune(0)
-		if s := ek.Str(); s != "" {
-			r, _ = utf8.DecodeRuneInString(s)
-		}
-		if r == 0 {
-			return nil
-		}
-		width, _ := f.term.Size()
-		maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
-		if !inputFitsRune(f.state.input, r, maxLineWidth) {
-			// Discard inputted rune.
-			return nil
-		}
-
-		x := f.state.x
-		f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
-		f.state.cursorX += runewidth.RuneWidth(r)
-		f.state.x++
-	default:
+		f.deleteInputLocked(0, s.x)
+	case tcell.KeyCtrlK:
+		s.input = s.input[:s.x]
 	}
-	return nil
+}
+
+// editWordLocked handles word-wise editing keys and reports whether ek was one.
+// Words are runs of non-space runes, the same rule Ctrl-W uses.
+func (f *finder) editWordLocked(ek *tcell.EventKey) bool {
+	s := &f.state
+	alt := ek.Modifiers()&tcell.ModAlt != 0
+	ctrlOrAlt := ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0
+	altRune := func(r string) bool { return alt && ek.Key() == tcell.KeyRune && ek.Str() == r }
+
+	switch {
+	case ek.Key() == tcell.KeyLeft && ctrlOrAlt, altRune("b"):
+		f.setInputXLocked(wordStartBefore(s.input, s.x))
+	case ek.Key() == tcell.KeyRight && ctrlOrAlt, altRune("f"):
+		f.setInputXLocked(wordEndAfter(s.input, s.x))
+	case ek.Key() == tcell.KeyBackspace && alt:
+		f.deleteWordLocked()
+	case altRune("d"):
+		f.deleteInputLocked(s.x, wordEndAfter(s.input, s.x))
+	default:
+		return false
+	}
+	return true
+}
+
+// deleteWordLocked handles Ctrl-W and Alt-Backspace. It deletes the word before
+// the cursor plus any spaces up to the cursor, and keeps the text after it.
+func (f *finder) deleteWordLocked() {
+	f.deleteInputLocked(wordStartBefore(f.state.input, f.state.x), f.state.x)
+}
+
+// deleteInputLocked removes the input runes from index from up to, but not including, index to.
+// The prompt cursor moves to from.
+func (f *finder) deleteInputLocked(from, to int) {
+	s := &f.state
+	s.input = append(s.input[:from], s.input[to:]...)
+	f.setInputXLocked(from)
+}
+
+// setInputXLocked moves the prompt cursor to rune index x.
+func (f *finder) setInputXLocked(x int) {
+	f.state.x = x
+	f.state.cursorX = runewidth.StringWidth(string(f.state.input[:x]))
+}
+
+// wordStartBefore returns the index where the word before x starts,
+// skipping any spaces directly left of x first.
+func wordStartBefore(in []rune, x int) int {
+	for x > 0 && unicode.IsSpace(in[x-1]) {
+		x--
+	}
+	for x > 0 && !unicode.IsSpace(in[x-1]) {
+		x--
+	}
+	return x
+}
+
+// wordEndAfter returns the index just past the word after x,
+// skipping any spaces directly right of x first.
+func wordEndAfter(in []rune, x int) int {
+	for x < len(in) && unicode.IsSpace(in[x]) {
+		x++
+	}
+	for x < len(in) && !unicode.IsSpace(in[x]) {
+		x++
+	}
+	return x
 }
 
 // moveCursorScreen moves selection by delta in screen direction.
@@ -463,57 +615,28 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 		o(&opt)
 	}
 
-	rv := reflect.ValueOf(slice)
-	if opt.hotReload && (rv.Kind() != reflect.Pointer || reflect.Indirect(rv).Kind() != reflect.Slice) {
-		return nil, fmt.Errorf("the first argument must be a pointer to a slice, but got %T", slice)
-	} else if !opt.hotReload && rv.Kind() != reflect.Slice {
-		return nil, fmt.Errorf("the first argument must be a slice, but got %T", slice)
+	rv, err := sliceValue(slice, opt.hotReload)
+	if err != nil {
+		return nil, err
 	}
+
+	parent := opt.context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 
 	var (
 		items   []string
 		matched []matching.Matched
 	)
-
-	var parentContext context.Context
-	if opt.context != nil {
-		parentContext = opt.context
-	} else {
-		parentContext = context.Background()
-	}
-
-	ctx, cancel := context.WithCancel(parentContext)
-	defer cancel()
-
 	inited := make(chan struct{})
-	if opt.hotReload && rv.Kind() == reflect.Pointer {
+	if opt.hotReload {
 		opt.hotReloadLock.Lock()
-		rvv := reflect.Indirect(rv)
-		items, matched = makeItems(rvv.Len(), itemFunc)
+		items, matched = makeItems(rv.Len(), itemFunc)
 		opt.hotReloadLock.Unlock()
-
-		go func() {
-			<-inited
-
-			prev := len(items)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(30 * time.Millisecond):
-					opt.hotReloadLock.Lock()
-					curr := rvv.Len()
-					next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
-					opt.hotReloadLock.Unlock()
-					if !changed {
-						continue
-					}
-					f.updateItems(next, nextMatched)
-					items = next
-					prev = curr
-				}
-			}
-		}()
+		go f.pollHotReload(ctx, inited, rv, items, itemFunc, opt.hotReloadLock)
 	} else {
 		items, matched = makeItems(rv.Len(), itemFunc)
 	}
@@ -521,7 +644,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	if err := f.initFinder(items, matched, opt); err != nil {
 		return nil, fmt.Errorf("failed to initialize the fuzzy finder: %w", err)
 	}
-	defer f.term.Fini()
+	defer f.close()
 
 	close(inited)
 
@@ -530,41 +653,100 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	}
 
 	if !f.syncUI {
-		go func() {
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-f.eventCh:
-					f.filter()
-					f.draw(0)
-				}
-			}
-		}()
+		go f.runFilterLoop(ctx)
+	}
+	return f.runKeyLoop(ctx)
+}
+
+// sliceValue returns the slice to read items from. Hot reload needs a pointer to a slice.
+func sliceValue(slice any, hotReload bool) (reflect.Value, error) {
+	rv := reflect.ValueOf(slice)
+	if hotReload {
+		if rv.Kind() != reflect.Pointer || rv.Elem().Kind() != reflect.Slice {
+			return reflect.Value{}, fmt.Errorf("the first argument must be a pointer to a slice, but got %T", slice)
+		}
+		return rv.Elem(), nil
+	}
+	if rv.Kind() != reflect.Slice {
+		return reflect.Value{}, fmt.Errorf("the first argument must be a slice, but got %T", slice)
+	}
+	return rv, nil
+}
+
+// pollHotReload syncs items with the caller slice every 30ms until ctx ends.
+func (f *finder) pollHotReload(ctx context.Context, inited <-chan struct{}, rv reflect.Value, items []string, itemFunc func(int) string, lock sync.Locker) {
+	select {
+	case <-inited:
+	case <-ctx.Done():
+		return
 	}
 
+	prev := len(items)
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
-			f.draw(10 * time.Millisecond)
-
-			err := f.readKey(ctx)
-			if f.syncUI {
-				f.syncPendingFilter()
+			return
+		case <-time.After(30 * time.Millisecond):
+			lock.Lock()
+			curr := rv.Len()
+			next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
+			lock.Unlock()
+			if !changed {
+				continue
 			}
-			switch {
-			case errors.Is(err, ErrAbort):
-				return nil, ErrAbort
-			case errors.Is(err, errEntered):
-				return f.selectedIndices()
-			case err != nil:
-				return nil, fmt.Errorf("failed to read a key: %w", err)
-			default:
-			}
+			f.updateItems(next, nextMatched)
+			items, prev = next, curr
 		}
 	}
+}
+
+// runFilterLoop refilters and redraws on each request until ctx ends.
+func (f *finder) runFilterLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-f.eventCh:
+			f.filter()
+			f.draw(0)
+		}
+	}
+}
+
+// runKeyLoop handles key events until the user accepts or aborts, or ctx ends.
+func (f *finder) runKeyLoop(ctx context.Context) ([]int, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		f.draw(10 * time.Millisecond)
+
+		err := f.readKey(ctx)
+		if f.syncUI {
+			f.syncPendingFilter()
+		}
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrAbort):
+			return nil, ErrAbort
+		case errors.Is(err, errEntered):
+			return f.selectedIndices()
+		default:
+			return nil, fmt.Errorf("failed to read a key: %w", err)
+		}
+	}
+}
+
+// close ends the session. It stops pending draws, then restores the terminal.
+// Taking stateMu waits for a draw already in progress to finish.
+func (f *finder) close() {
+	f.stateMu.Lock()
+	f.closed = true
+	f.stateMu.Unlock()
+	if f.drawTimer != nil {
+		f.drawTimer.Stop()
+	}
+	f.term.Fini()
 }
 
 func (f *finder) selectedIndices() ([]int, error) {
@@ -593,10 +775,10 @@ func (f *finder) selectedIndices() ([]int, error) {
 
 // Find opens a fuzzy-finder UI over slice and returns the selected index.
 // slice must be a slice type or Find returns an error.
-// itemFunc maps each index to the list label; a nil itemFunc returns an error.
+// itemFunc maps each index to the list label. A nil itemFunc returns an error.
 // Returns ErrAbort when the session ends with no selection.
 func Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
-	f := newFinder()
+	f := &finder{}
 	return f.Find(slice, itemFunc, opts...)
 }
 
@@ -611,7 +793,7 @@ func (f *finder) Find(slice any, itemFunc func(i int) string, opts ...Option) (i
 
 // FindMulti is similar to Find but Tab toggles multi-select before Enter confirms.
 func FindMulti(slice any, itemFunc func(i int) string, opts ...Option) ([]int, error) {
-	f := newFinder()
+	f := &finder{}
 	return f.FindMulti(slice, itemFunc, opts...)
 }
 

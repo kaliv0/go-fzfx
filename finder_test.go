@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/google/go-cmp/cmp"
+	"github.com/mattn/go-runewidth"
 )
 
 var (
@@ -258,7 +260,7 @@ func TestFind(t *testing.T) {
 
 			events := c.events
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -292,15 +294,15 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// TestFind_hotReloadLiveGrowth covers the Find poller path: append under the
-// hot-reload lock, wait for syncHotReloadItems → updateItems → filter, then select.
+// TestFind_hotReloadLiveGrowth covers the Find poller path. Append under the
+// hot-reload lock, wait for syncHotReloadItems -> updateItems -> filter, then select.
 func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	t.Parallel()
 
 	items := []string{"apple", "apricot"}
 	var mu sync.RWMutex
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 
 	grown := make(chan struct{})
 	var grownOnce sync.Once
@@ -356,7 +358,7 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 			<-resultCh
 			t.Fatal("timed out waiting for hot-reload poller to observe slice growth")
 		case <-time.After(20 * time.Millisecond):
-			// Mocked terminals drain eventCh only after readKey; poke to run syncPendingFilter.
+			// Mocked terminals drain eventCh only after readKey, so poke to run syncPendingFilter.
 			term.injectKey(tcell.KeyLeft, "", tcell.ModNone)
 		}
 	}
@@ -398,7 +400,7 @@ func TestFind_enter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -531,7 +533,7 @@ func TestFind_preview(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			end := key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})
 			if c.abort {
 				end = key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})
@@ -567,7 +569,7 @@ func TestFind_preview(t *testing.T) {
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
 	term.setEvents(events...)
 
@@ -602,7 +604,7 @@ func TestFind_WithQuery(t *testing.T) {
 	)
 
 	t.Run("no initial query", func(t *testing.T) {
-		f, term := NewWithMockedTerminal()
+		f, term := newMockedFinder()
 		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
@@ -619,7 +621,7 @@ func TestFind_WithQuery(t *testing.T) {
 	})
 
 	t.Run("has initial query", func(t *testing.T) {
-		f, term := NewWithMockedTerminal()
+		f, term := newMockedFinder()
 		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
@@ -667,7 +669,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			assertWithGolden(t, func(t *testing.T) string {
@@ -703,7 +705,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("not a slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		_, err := f.Find("", func(i int) string { return "" })
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -713,7 +715,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("itemFunc is nil", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		_, err := f.Find([]string{}, nil)
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -723,7 +725,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("hot reload requires pointer to slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		var mu sync.RWMutex
 		_, err := f.Find(
 			[]string{"a"},
@@ -739,7 +741,7 @@ func TestFind_error(t *testing.T) {
 func TestFind_WithPreselected(t *testing.T) {
 	t.Parallel()
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 
 	idx, err := f.Find(
@@ -759,7 +761,7 @@ func TestFind_WithMatchStrategy(t *testing.T) {
 	t.Parallel()
 
 	items := []string{"ab c", "xabcy", "other"}
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 
 	idx, err := f.Find(
@@ -786,7 +788,7 @@ func TestFind_WithOnCursor(t *testing.T) {
 	}
 	calls := make(chan cursorCall, 8)
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(
 		key(input{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone}),
 		key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}),
@@ -852,7 +854,7 @@ func TestFindMulti(t *testing.T) {
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 				{tcell.KeyTab, rune(tcell.KeyTab), tcell.ModNone},
 			}...),
-			// Second Tab unpins the same row; Enter falls back to the cursor item.
+			// Second Tab unpins the same row. Enter falls back to the cursor item.
 			expected: []int{2},
 		},
 		"tab pin then arrow select another": {
@@ -877,7 +879,7 @@ func TestFindMulti(t *testing.T) {
 
 			events := c.events
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -934,7 +936,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(events...)
 
 			_, err := f.Find(
@@ -952,7 +954,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(events...)
 
 			var mu sync.RWMutex
@@ -1010,4 +1012,346 @@ type input struct {
 	key tcell.Key
 	ch  rune
 	mod tcell.ModMask
+}
+
+func TestDeleteWordKeepsTextAfterCursor(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		input  string
+		x      int
+		want   string
+		wantX  int
+		wantCX int
+	}{
+		"cursor at end":            {input: "foo bar", x: 7, want: "foo ", wantX: 4, wantCX: 4},
+		"cursor after space":       {input: "foo bar", x: 4, want: "bar", wantX: 0, wantCX: 0},
+		"cursor before space":      {input: "foo bar", x: 3, want: " bar", wantX: 0, wantCX: 0},
+		"middle word":              {input: "foo bar baz", x: 7, want: "foo  baz", wantX: 4, wantCX: 4},
+		"cursor at start":          {input: "foo bar", x: 0, want: "foo bar", wantX: 0, wantCX: 0},
+		"wide runes keep the tail": {input: "ハロ ハワユ end", x: 6, want: "ハロ  end", wantX: 3, wantCX: 5},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &finder{}
+			f.state.input = []rune(c.input)
+			f.state.x = c.x
+			f.deleteWordLocked()
+
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if f.state.x != c.wantX {
+				t.Errorf("x = %d, want %d", f.state.x, c.wantX)
+			}
+			if f.state.cursorX != c.wantCX {
+				t.Errorf("cursorX = %d, want %d", f.state.cursorX, c.wantCX)
+			}
+		})
+	}
+}
+
+func TestPromptEditingKeys(t *testing.T) {
+	t.Parallel()
+
+	key := func(k tcell.Key, mod tcell.ModMask) *tcell.EventKey { return tcell.NewEventKey(k, "", mod) }
+	alt := func(r string) *tcell.EventKey { return tcell.NewEventKey(tcell.KeyRune, r, tcell.ModAlt) }
+
+	cases := map[string]struct {
+		input  string
+		x      int
+		ev     *tcell.EventKey
+		want   string
+		wantX  int
+		wantCX int
+	}{
+		"left moves one rune":          {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModNone), want: "foo bar", wantX: 6, wantCX: 6},
+		"alt-left moves one word":      {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModAlt), want: "foo bar", wantX: 4, wantCX: 4},
+		"ctrl-left moves one word":     {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModCtrl), want: "foo bar", wantX: 4, wantCX: 4},
+		"alt-b skips spaces then word": {input: "foo bar", x: 4, ev: alt("b"), want: "foo bar", wantX: 0, wantCX: 0},
+		"alt-right moves one word":     {input: "foo bar", x: 0, ev: key(tcell.KeyRight, tcell.ModAlt), want: "foo bar", wantX: 3, wantCX: 3},
+		"ctrl-right moves one word":    {input: "foo bar", x: 0, ev: key(tcell.KeyRight, tcell.ModCtrl), want: "foo bar", wantX: 3, wantCX: 3},
+		"alt-f skips spaces then word": {input: "foo bar", x: 3, ev: alt("f"), want: "foo bar", wantX: 7, wantCX: 7},
+		"alt-f wide runes":             {input: "ハロ ハワユ", x: 0, ev: alt("f"), want: "ハロ ハワユ", wantX: 2, wantCX: 4},
+		"alt-backspace deletes word":   {input: "foo bar baz", x: 7, ev: key(tcell.KeyBackspace, tcell.ModAlt), want: "foo  baz", wantX: 4, wantCX: 4},
+		"backspace deletes one rune":   {input: "foo bar", x: 7, ev: key(tcell.KeyBackspace, tcell.ModNone), want: "foo ba", wantX: 6, wantCX: 6},
+		"alt-d deletes word after":     {input: "foo bar baz", x: 3, ev: alt("d"), want: "foo baz", wantX: 3, wantCX: 3},
+		"alt-d at end does nothing":    {input: "foo", x: 3, ev: alt("d"), want: "foo", wantX: 3, wantCX: 3},
+		"ctrl-k deletes to end":        {input: "foo bar", x: 4, ev: key(tcell.KeyCtrlK, tcell.ModCtrl), want: "foo ", wantX: 4, wantCX: 4},
+		"ctrl-u deletes to start":      {input: "foo bar", x: 4, ev: key(tcell.KeyCtrlU, tcell.ModCtrl), want: "bar", wantX: 0, wantCX: 0},
+		"ctrl-j does nothing":          {input: "foo", x: 3, ev: key(tcell.KeyCtrlJ, tcell.ModCtrl), want: "foo", wantX: 3, wantCX: 3},
+		"other alt rune is not typed":  {input: "foo", x: 3, ev: alt("x"), want: "foo", wantX: 3, wantCX: 3},
+		"plain b is typed":             {input: "foo", x: 3, ev: tcell.NewEventKey(tcell.KeyRune, "b", tcell.ModNone), want: "foob", wantX: 4, wantCX: 4},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := initTestFinder(t, []string{"a", "b", "c"}, defaultOption)
+			f.state.input = []rune(c.input)
+			f.state.x = c.x
+			f.state.cursorX = runewidth.StringWidth(string(f.state.input[:c.x]))
+			y := f.state.y
+
+			move, err := f.handleKeyLocked(c.ev)
+			if err != nil {
+				t.Fatalf("handleKeyLocked: %v", err)
+			}
+			if move != nil || f.state.y != y {
+				t.Errorf("editing key moved the selection")
+			}
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if f.state.x != c.wantX {
+				t.Errorf("x = %d, want %d", f.state.x, c.wantX)
+			}
+			if f.state.cursorX != c.wantCX {
+				t.Errorf("cursorX = %d, want %d", f.state.cursorX, c.wantCX)
+			}
+		})
+	}
+}
+
+func TestBracketedPaste(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		ev      tcell.Event
+		wantErr error
+	}
+	paste := func(text string) []step {
+		steps := []step{{ev: tcell.NewEventPaste(true)}}
+		for _, r := range text {
+			steps = append(steps, step{ev: tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone)})
+		}
+		return append(steps, step{ev: tcell.NewEventPaste(false)})
+	}
+	key := func(k tcell.Key, wantErr error) step {
+		return step{ev: tcell.NewEventKey(k, "", tcell.ModNone), wantErr: wantErr}
+	}
+	join := func(parts ...[]step) []step {
+		var out []step
+		for _, p := range parts {
+			out = append(out, p...)
+		}
+		return out
+	}
+
+	cases := map[string]struct {
+		steps        []step
+		want         string
+		wantRefilter int
+	}{
+		"trailing CR does not submit": {steps: paste("foo\r"), want: "foo", wantRefilter: 1},
+		"CRLF between lines":          {steps: paste("foo\r\nbar"), want: "foo bar", wantRefilter: 1},
+		"leading and blank lines":     {steps: paste("\nfoo\n\n"), want: "foo", wantRefilter: 1},
+		"tab becomes space":           {steps: paste("a\tb"), want: "a b", wantRefilter: 1},
+		"esc inside paste is ignored": {steps: paste("fo\x1bo"), want: "foo", wantRefilter: 1},
+		"wide runes":                  {steps: paste("ハロ\nハワユ"), want: "ハロ ハワユ", wantRefilter: 1},
+		"empty paste":                 {steps: paste("\r\n"), want: "", wantRefilter: 0},
+		"ctrl-c still cancels": {
+			steps: append(paste("fo")[:3], key(tcell.KeyCtrlC, ErrAbort)),
+			want:  "fo",
+		},
+		"keys work again after paste": {
+			steps:        join(paste("foo"), []step{key(tcell.KeyEnter, errEntered)}),
+			want:         "foo",
+			wantRefilter: 1,
+		},
+		"typing then paste": {
+			steps: join(
+				[]step{{ev: tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone)}},
+				paste(" y\n"),
+			),
+			want:         "x y",
+			wantRefilter: 2,
+		},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := initTestFinderTerm(t, []string{"a", "b"}, defaultOption)
+			for i, s := range c.steps {
+				term.pushEvent(s.ev)
+				if err := f.readKey(context.Background()); !errors.Is(err, s.wantErr) {
+					t.Fatalf("step %d: readKey err = %v, want %v", i, err, s.wantErr)
+				}
+			}
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if got := len(f.eventCh); got != c.wantRefilter {
+				t.Errorf("refilter signals = %d, want %d", got, c.wantRefilter)
+			}
+		})
+	}
+}
+
+// finiTrackingTerm counts screen writes after Fini, which real tcell panics on.
+type finiTrackingTerm struct {
+	*terminalMock
+	fini       atomic.Bool
+	lateWrites atomic.Int32
+}
+
+func (t *finiTrackingTerm) Fini() { t.fini.Store(true) }
+
+func (t *finiTrackingTerm) Clear() {
+	if t.fini.Load() {
+		t.lateWrites.Add(1)
+		return
+	}
+	t.terminalMock.Clear()
+}
+
+func (t *finiTrackingTerm) Put(x, y int, str string, style tcell.Style) (string, int) {
+	if t.fini.Load() {
+		t.lateWrites.Add(1)
+		return "", 0
+	}
+	return t.terminalMock.Put(x, y, str, style)
+}
+
+func TestNoDrawAfterClose(t *testing.T) {
+	t.Parallel()
+
+	f, m := newMockedFinder()
+	term := &finiTrackingTerm{terminalMock: m}
+	f.term = term
+	f.syncUI = false // use the real draw timer
+	if err := f.initFinder([]string{"a", "b"}, allMatchedFor([]string{"a", "b"}), defaultOption); err != nil {
+		t.Fatalf("initFinder: %v", err)
+	}
+
+	f.close()
+	// A late draw request, as the filter goroutine can send while find is returning.
+	f.draw(0)
+	time.Sleep(100 * time.Millisecond)
+
+	if !term.fini.Load() {
+		t.Fatal("close did not call Fini")
+	}
+	if n := term.lateWrites.Load(); n != 0 {
+		t.Errorf("%d screen writes after Fini", n)
+	}
+}
+
+func TestRefilterRequestsDoNotBlockOnFullQueue(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b", "c"}
+	f, term := initTestFinderTerm(t, items[:2], defaultOption)
+	for len(f.eventCh) < cap(f.eventCh) {
+		f.eventCh <- struct{}{}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.updateItems(items, allMatchedFor(items))
+		term.pushEvent(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+		_ = f.readKey(context.Background())
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("refilter request blocked on a full queue")
+	}
+}
+
+func TestSliceValue(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b"}
+	const (
+		wantPointer = "the first argument must be a pointer to a slice, but got "
+		wantSlice   = "the first argument must be a slice, but got "
+	)
+	cases := map[string]struct {
+		slice     any
+		hotReload bool
+		wantErr   string
+		wantLen   int
+	}{
+		"slice":                       {slice: items, wantLen: 2},
+		"pointer with hot reload":     {slice: &items, hotReload: true, wantLen: 2},
+		"pointer without hot reload":  {slice: &items, wantErr: wantSlice + "*[]string"},
+		"nil without hot reload":      {slice: nil, wantErr: wantSlice + "<nil>"},
+		"slice with hot reload":       {slice: items, hotReload: true, wantErr: wantPointer + "[]string"},
+		"nil with hot reload":         {slice: nil, hotReload: true, wantErr: wantPointer + "<nil>"},
+		"nil pointer with hot reload": {slice: (*[]string)(nil), hotReload: true, wantErr: wantPointer + "*[]string"},
+		"pointer to non-slice":        {slice: new(int), hotReload: true, wantErr: wantPointer + "*int"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rv, err := sliceValue(c.slice, c.hotReload)
+			if c.wantErr != "" {
+				if err == nil || err.Error() != c.wantErr {
+					t.Fatalf("err = %v, want %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if rv.Len() != c.wantLen {
+				t.Errorf("len = %d, want %d", rv.Len(), c.wantLen)
+			}
+		})
+	}
+}
+
+func TestInitialQueryCursor(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		query        string
+		wantX        int
+		wantCX       int
+		afterBS      string
+		afterTypingX string
+	}{
+		"ascii":      {query: "ab", wantX: 2, wantCX: 2, afterBS: "a", afterTypingX: "abx"},
+		"accent":     {query: "é", wantX: 1, wantCX: 1, afterBS: "", afterTypingX: "éx"},
+		"wide runes": {query: "日本", wantX: 2, wantCX: 4, afterBS: "日", afterTypingX: "日本x"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, k := range []struct {
+				ev   *tcell.EventKey
+				want string
+			}{
+				{tcell.NewEventKey(tcell.KeyBackspace, "", tcell.ModNone), c.afterBS},
+				{tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone), c.afterTypingX},
+			} {
+				o := defaultOption
+				o.query = c.query
+				f, term := initTestFinderTerm(t, []string{"a"}, o)
+				if f.state.x != c.wantX || f.state.cursorX != c.wantCX {
+					t.Fatalf("x, cursorX = %d, %d, want %d, %d", f.state.x, f.state.cursorX, c.wantX, c.wantCX)
+				}
+				term.pushEvent(k.ev)
+				if err := f.readKey(context.Background()); err != nil {
+					t.Fatalf("readKey: %v", err)
+				}
+				if got := string(f.state.input); got != k.want {
+					t.Errorf("input = %q, want %q", got, k.want)
+				}
+			}
+		})
+	}
 }

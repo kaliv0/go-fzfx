@@ -8,12 +8,8 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-func New() *finder {
-	return &finder{}
-}
-
-func NewWithMockedTerminal() (*finder, *terminalMock) {
-	f := New()
+func newMockedFinder() (*finder, *terminalMock) {
+	f := &finder{}
 	m := f.useMockedTerminal()
 	f.termEventsChan = m.EventQ()
 
@@ -517,7 +513,7 @@ func TestReadKey_inputLineWidth(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			if err := f.initFinder([]string{"item"}, allMatchedFor([]string{"item"}), defaultOption); err != nil {
 				t.Fatalf("initFinder: %v", err)
 			}

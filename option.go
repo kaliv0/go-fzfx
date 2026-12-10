@@ -43,7 +43,7 @@ const (
 
 var defaultOption = opt{
 	promptString:        "> ",
-	hotReloadLock:       &sync.Mutex{}, // this won't resolve the race condition but avoid nil panic
+	hotReloadLock:       &sync.Mutex{}, // this does not resolve the race condition but avoids a nil panic
 	preselected:         func(i int) bool { return false },
 	previewWidthPercent: 50,
 }
@@ -85,7 +85,7 @@ func WithPreviewWindow(f func(i, width, height int) string) Option {
 }
 
 // WithPreviewWidthPercent sets preview pane width as a percent of terminal width.
-// Values clamp to 1-99; default is 50. Does not enable preview by itself.
+// Values clamp to 1-99. The default is 50. Does not enable preview by itself.
 // Preview callback width and height stay the full terminal size.
 func WithPreviewWidthPercent(p int) Option {
 	return func(o *opt) {
@@ -119,12 +119,12 @@ func WithBorderedLayout() Option {
 }
 
 // WithHotReloadLock reloads the passed slice when entries are appended.
-// Pass a pointer to the slice; not the slice value.
+// Pass a pointer to the slice, not the slice value.
 // Pass an RLocker to synchronize access to the slice.
-// Do not lock inside itemFunc; fzfx holds the hot-reload lock across length checks and itemFunc snapshots.
-// For WithPreviewWindow; take the caller RLock only inside the preview callback.
+// Do not lock inside itemFunc. fzfx holds the hot-reload lock across length checks and itemFunc snapshots.
+// For WithPreviewWindow, take the caller RLock only inside the preview callback.
 // Growth reuses prior item strings. Shrink rebuilds. Same-length in-place edits are not observed.
-// Hold the hot-reload lock only for short slice snapshots; release it before filter and UI work continue.
+// Hold the hot-reload lock only for short slice snapshots, and release it before filter and UI work continue.
 // WithOnFilter and WithOnCursor run after finder locks are released. Preview runs under the finder UI lock.
 func WithHotReloadLock(lock sync.Locker) Option {
 	return func(o *opt) {
@@ -151,7 +151,7 @@ const (
 // CursorPositionBottom starts at matched index 0 nearest the prompt.
 // CursorPositionTop starts at the last matched index farthest from the prompt.
 // Visual top and bottom follow prompt placement.
-// With WithPreselected; the cursor lands on the first preselected item.
+// With WithPreselected, the cursor lands on the first preselected item.
 func WithCursorPosition(position cursorPosition) Option {
 	return func(o *opt) {
 		switch position {
@@ -218,7 +218,7 @@ func WithSelectOne() Option {
 // f receives the same index as itemFunc.
 // Find uses only the first preselected item for the cursor.
 // FindMulti preselects every item where f returns true.
-// With WithCursorPosition; the cursor lands on the first preselected item.
+// With WithCursorPosition, the cursor lands on the first preselected item.
 func WithPreselected(f func(i int) bool) Option {
 	return func(o *opt) {
 		o.preselected = f
@@ -227,7 +227,7 @@ func WithPreselected(f func(i int) bool) Option {
 
 // WithOnFilter calls f after each filter pass with the query and match count.
 // f runs after finder locks are released.
-// f must not take finder locks; must not block; must not do IO; and must not re-enter Find or FindMulti.
+// f must not take finder locks, must not block, must not do IO, and must not re-enter Find or FindMulti.
 // A non-blocking send on a buffered channel is safe.
 // See WithHotReloadLock for lock rules with hot reload.
 func WithOnFilter(f func(query string, matchCount int)) Option {
@@ -237,10 +237,10 @@ func WithOnFilter(f func(query string, matchCount int)) Option {
 }
 
 // WithOnCursor calls f after the selection cursor moves - arrow or page.
-// moved is false when the matched index did not change; including presses past either bound.
-// For overscroll pagination; require moved is false and cursor at matchCount-1.
+// moved is false when the matched index did not change, including presses past either bound.
+// For overscroll pagination, require moved is false and cursor at matchCount-1.
 // f runs after finder locks are released.
-// f must not take finder locks; must not block; must not do IO; and must not re-enter Find or FindMulti.
+// f must not take finder locks, must not block, must not do IO, and must not re-enter Find or FindMulti.
 // A non-blocking send on a buffered channel is safe.
 // See WithHotReloadLock for lock rules with hot reload.
 func WithOnCursor(f func(query string, cursorIndex, matchCount int, moved bool)) Option {
