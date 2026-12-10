@@ -119,7 +119,7 @@ func fillBonuses(bonus []int32, s1 []rune) {
 	for i, r := range s1[1:] {
 		isDelimiter := isDelimiter(r)
 		if prevIsDelimiter && !isDelimiter {
-			bonus[i] = firstCharBonus
+			bonus[i+1] = firstCharBonus
 		}
 		prevIsDelimiter = isDelimiter
 	}
