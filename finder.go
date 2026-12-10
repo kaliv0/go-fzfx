@@ -231,60 +231,113 @@ func inputFitsRune(input []rune, r rune, maxWidth int) bool {
 // errEntered in case of enter key, and a context error when the passed
 // context is cancelled.
 func (f *finder) readKey(ctx context.Context) error {
-	f.stateMu.RLock()
-	prevInputLen := len(f.state.input)
-	f.stateMu.RUnlock()
+	prevInputLen := f.inputLen()
 	defer func() {
-		f.stateMu.RLock()
-		currentInputLen := len(f.state.input)
-		f.stateMu.RUnlock()
-		if prevInputLen != currentInputLen {
+		if f.inputLen() != prevInputLen {
 			f.eventCh <- struct{}{}
 		}
 	}()
 
 	var e tcell.Event
-
 	select {
-	case ee := <-f.termEventsChan:
-		e = ee
+	case e = <-f.termEventsChan:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
 	f.stateMu.Lock()
-	notify := false
-	var q string
-	var cursorIdx, matchCount int
-	var moved bool
-	defer func() {
-		f.stateMu.Unlock()
-		if notify {
-			f.notifyCursor(q, cursorIdx, matchCount, moved)
-		}
-	}()
+	cursor, err := f.handleEventLocked(e)
+	f.stateMu.Unlock()
 
-	_, screenHeight := f.term.Size()
-	matchedLinesCount := len(f.state.matched)
-	lay := newScreenLayout(screenHeight, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
-	pageScrollBy := lay.pageScrollBy
-	snapCursor := func(didMove bool) {
-		notify = true
-		moved = didMove
-		q = string(f.state.input)
-		cursorIdx = f.state.y
-		matchCount = len(f.state.matched)
+	if cursor != nil {
+		f.notifyCursor(cursor.query, cursor.index, cursor.matchCount, cursor.moved)
 	}
-	moveAndSnap := func(screenDelta int) {
-		prevY := f.state.y
-		f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
-		didMove := f.state.y != prevY
-		snapCursor(didMove)
-		f.pendingCursorAdvance = 0
-		f.pendingAdvanceAtCount = 0
-		if didMove {
-			return
-		}
+	return err
+}
+
+func (f *finder) inputLen() int {
+	f.stateMu.RLock()
+	defer f.stateMu.RUnlock()
+	return len(f.state.input)
+}
+
+// cursorMove is a cursor step to report via WithOnCursor once stateMu is released.
+type cursorMove struct {
+	query      string
+	index      int
+	matchCount int
+	moved      bool
+}
+
+// handleEventLocked applies e to the finder state. Caller holds stateMu.
+// It returns the cursor move to report, if any, and ErrAbort or errEntered
+// for keys that end the session.
+func (f *finder) handleEventLocked(e tcell.Event) (*cursorMove, error) {
+	switch ev := e.(type) {
+	case *tcell.EventResize:
+		f.handleResizeLocked()
+	case *tcell.EventKey:
+		return f.handleKeyLocked(ev)
+	}
+	return nil, nil
+}
+
+// handleResizeLocked clamps the cursor row and prompt input to the new screen size.
+func (f *finder) handleResizeLocked() {
+	f.term.Clear()
+
+	width, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+	if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
+		f.state.cursorY = lay.maxCursorY
+	}
+
+	maxLineWidth := promptInputMaxWidth(width, height, f.opt, lay)
+	if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
+		f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
+		f.state.x = len(f.state.input)
+		f.state.cursorX = runewidth.StringWidth(string(f.state.input))
+	}
+}
+
+func (f *finder) handleKeyLocked(ek *tcell.EventKey) (*cursorMove, error) {
+	_, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+
+	switch ek.Key() {
+	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
+		return nil, ErrAbort
+	case tcell.KeyEnter:
+		return nil, errEntered
+	case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
+		return f.moveCursorLocked(1, lay), nil
+	case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
+		return f.moveCursorLocked(-1, lay), nil
+	case tcell.KeyPgUp:
+		return f.moveCursorLocked(lay.pageScrollBy, lay), nil
+	case tcell.KeyPgDn:
+		return f.moveCursorLocked(-lay.pageScrollBy, lay), nil
+	case tcell.KeyTab:
+		f.toggleSelectionLocked()
+	case tcell.KeyRune:
+		f.insertRuneLocked(ek, lay)
+	default:
+		f.editInputLocked(ek.Key())
+	}
+	return nil, nil
+}
+
+// moveCursorLocked moves the cursor by screenDelta rows and returns the move to report.
+// Pushing past the last match queues a pending advance, applied once the list grows.
+func (f *finder) moveCursorLocked(screenDelta int, lay screenLayout) *cursorMove {
+	matchedLinesCount := len(f.state.matched)
+	prevY := f.state.y
+	f.moveCursorScreen(screenDelta, matchedLinesCount, lay)
+	moved := f.state.y != prevY
+
+	f.pendingCursorAdvance = 0
+	f.pendingAdvanceAtCount = 0
+	if !moved {
 		step := screenDelta
 		if lay.promptTop {
 			step = -screenDelta
@@ -296,134 +349,108 @@ func (f *finder) readKey(ctx context.Context) error {
 		}
 	}
 
-	if _, ok := e.(*tcell.EventResize); ok {
-		f.term.Clear()
+	return &cursorMove{
+		query:      string(f.state.input),
+		index:      f.state.y,
+		matchCount: len(f.state.matched),
+		moved:      moved,
+	}
+}
 
-		width, height := f.term.Size()
-		lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
-		if lay.maxCursorY >= 0 && f.state.cursorY > lay.maxCursorY {
-			f.state.cursorY = lay.maxCursorY
-		}
+// toggleSelectionLocked flips the selection of the item under the cursor (multi mode only).
+func (f *finder) toggleSelectionLocked() {
+	if !f.opt.multi || len(f.state.matched) == 0 {
+		return
+	}
+	idx := f.state.matched[f.state.y].Idx
+	if _, ok := f.state.selection[idx]; ok {
+		delete(f.state.selection, idx)
+		return
+	}
+	f.state.selection[idx] = f.state.selectionIdx
+	f.state.selectionIdx++
+}
 
-		maxLineWidth := promptInputMaxWidth(width, height, f.opt, lay)
-		if maxLineWidth < 0 || runewidth.StringWidth(string(f.state.input)) > maxLineWidth {
-			f.state.input = truncateRunesToWidth(f.state.input, maxLineWidth)
-			f.state.x = len(f.state.input)
-			f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-		}
-		return nil
+// insertRuneLocked inserts the typed rune at the prompt cursor if it fits the prompt width.
+func (f *finder) insertRuneLocked(ek *tcell.EventKey, lay screenLayout) {
+	if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
+		return
+	}
+	r := rune(0)
+	if s := ek.Str(); s != "" {
+		r, _ = utf8.DecodeRuneInString(s)
+	}
+	if r == 0 {
+		return
+	}
+	width, height := f.term.Size()
+	if !inputFitsRune(f.state.input, r, promptInputMaxWidth(width, height, f.opt, lay)) {
+		return
 	}
 
-	ek, ok := e.(*tcell.EventKey)
-	if !ok {
-		return nil
-	}
+	x := f.state.x
+	f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
+	f.state.cursorX += runewidth.RuneWidth(r)
+	f.state.x++
+}
 
-	switch ek.Key() {
-	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
-		return ErrAbort
+// editInputLocked applies prompt-editing keys. Other keys are ignored.
+func (f *finder) editInputLocked(key tcell.Key) {
+	s := &f.state
+	switch key {
 	case tcell.KeyBackspace:
-		if len(f.state.input) == 0 {
-			return nil
+		if s.x == 0 {
+			return
 		}
-		if f.state.x == 0 {
-			return nil
-		}
-		x := f.state.x
-		f.state.cursorX -= runewidth.RuneWidth(f.state.input[x-1])
-		f.state.x--
-		f.state.input = append(f.state.input[:x-1], f.state.input[x:]...)
+		x := s.x
+		s.cursorX -= runewidth.RuneWidth(s.input[x-1])
+		s.x--
+		s.input = append(s.input[:x-1], s.input[x:]...)
 	case tcell.KeyDelete:
-		if f.state.x == len(f.state.input) {
-			return nil
+		if s.x == len(s.input) {
+			return
 		}
-		x := f.state.x
-
-		f.state.input = append(f.state.input[:x], f.state.input[x+1:]...)
-	case tcell.KeyEnter:
-		return errEntered
+		s.input = append(s.input[:s.x], s.input[s.x+1:]...)
 	case tcell.KeyLeft, tcell.KeyCtrlB:
-		if f.state.x > 0 {
-			f.state.cursorX -= runewidth.RuneWidth(f.state.input[f.state.x-1])
-			f.state.x--
+		if s.x > 0 {
+			s.cursorX -= runewidth.RuneWidth(s.input[s.x-1])
+			s.x--
 		}
 	case tcell.KeyRight, tcell.KeyCtrlF:
-		if f.state.x < len(f.state.input) {
-			f.state.cursorX += runewidth.RuneWidth(f.state.input[f.state.x])
-			f.state.x++
+		if s.x < len(s.input) {
+			s.cursorX += runewidth.RuneWidth(s.input[s.x])
+			s.x++
 		}
 	case tcell.KeyCtrlA, tcell.KeyHome:
-		f.state.cursorX = 0
-		f.state.x = 0
+		s.cursorX = 0
+		s.x = 0
 	case tcell.KeyCtrlE, tcell.KeyEnd:
-		f.state.cursorX = runewidth.StringWidth(string(f.state.input))
-		f.state.x = len(f.state.input)
+		s.cursorX = runewidth.StringWidth(string(s.input))
+		s.x = len(s.input)
 	case tcell.KeyCtrlW:
-		in := f.state.input[:f.state.x]
-		inStr := string(in)
-		pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
-		if pos == -1 {
-			f.state.input = []rune{}
-			f.state.cursorX = 0
-			f.state.x = 0
-			return nil
-		}
-		pos = utf8.RuneCountInString(inStr[:pos])
-		newIn := f.state.input[:pos+1]
-		f.state.input = newIn
-		f.state.cursorX = runewidth.StringWidth(string(newIn))
-		f.state.x = len(newIn)
+		f.deleteWordLocked()
 	case tcell.KeyCtrlU:
-		f.state.input = f.state.input[f.state.x:]
-		f.state.cursorX = 0
-		f.state.x = 0
-	case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
-		moveAndSnap(1)
-	case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
-		moveAndSnap(-1)
-	case tcell.KeyPgUp:
-		moveAndSnap(pageScrollBy)
-	case tcell.KeyPgDn:
-		moveAndSnap(-pageScrollBy)
-	case tcell.KeyTab:
-		if !f.opt.multi {
-			return nil
-		}
-		if matchedLinesCount == 0 {
-			return nil
-		}
-		idx := f.state.matched[f.state.y].Idx
-		if _, ok := f.state.selection[idx]; ok {
-			delete(f.state.selection, idx)
-		} else {
-			f.state.selection[idx] = f.state.selectionIdx
-			f.state.selectionIdx++
-		}
-	case tcell.KeyRune:
-		if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
-			return nil
-		}
-		r := rune(0)
-		if s := ek.Str(); s != "" {
-			r, _ = utf8.DecodeRuneInString(s)
-		}
-		if r == 0 {
-			return nil
-		}
-		width, _ := f.term.Size()
-		maxLineWidth := promptInputMaxWidth(width, screenHeight, f.opt, lay)
-		if !inputFitsRune(f.state.input, r, maxLineWidth) {
-			// Discard inputted rune.
-			return nil
-		}
-
-		x := f.state.x
-		f.state.input = append(f.state.input[:x], append([]rune{r}, f.state.input[x:]...)...)
-		f.state.cursorX += runewidth.RuneWidth(r)
-		f.state.x++
-	default:
+		s.input = s.input[s.x:]
+		s.cursorX = 0
+		s.x = 0
 	}
-	return nil
+}
+
+// deleteWordLocked handles Ctrl-W: cuts the input back to the last space before the cursor.
+func (f *finder) deleteWordLocked() {
+	s := &f.state
+	inStr := string(s.input[:s.x])
+	pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
+	if pos == -1 {
+		s.input = []rune{}
+		s.cursorX = 0
+		s.x = 0
+		return
+	}
+	pos = utf8.RuneCountInString(inStr[:pos])
+	s.input = s.input[:pos+1]
+	s.cursorX = runewidth.StringWidth(string(s.input))
+	s.x = len(s.input)
 }
 
 // moveCursorScreen moves selection by delta in screen direction.
