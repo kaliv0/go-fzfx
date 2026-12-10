@@ -29,6 +29,16 @@ func (sc *scratch) ensure(n1, n2 int) {
 	sc.bonus = growInt32(sc.bonus, n1)
 }
 
+const (
+	openGap int32 = 5 // Gap opening penalty.
+	extGap  int32 = 1 // Gap extension penalty.
+
+	matchScore    int32 = 5
+	mismatchScore int32 = 1
+
+	firstCharBonus int32 = 3 // Bonus for an s1 rune that starts s1 or follows a delimiter.
+)
+
 // smithWaterman calculates a simularity score between s1 and s2
 // by smith-waterman algorithm. smith-waterman algorithm is one of
 // local alignment algorithms and it uses dynamic programming.
@@ -46,16 +56,6 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		return 0, [2]int{-1, -1}
 	}
 
-	const (
-		openGap int32 = 5 // Gap opening penalty.
-		extGap  int32 = 1 // Gap extension penalty.
-
-		matchScore    int32 = 5
-		mismatchScore int32 = 1
-
-		firstCharBonus int32 = 3 // Bonus for an s1 rune that starts s1 or follows a delimiter.
-	)
-
 	n1, n2 := len(s1), len(s2)
 	stride := n2 + 1
 
@@ -71,17 +71,7 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		D[i*stride] = -openGap - int32(i)*extGap
 	}
 
-	// Calculate bonuses for each rune of s1.
-	bonus[0] = firstCharBonus
-	prevCh := s1[0]
-	prevIsDelimiter := isDelimiter(prevCh)
-	for i, r := range s1[1:] {
-		isDelimiter := isDelimiter(r)
-		if prevIsDelimiter && !isDelimiter {
-			bonus[i] = firstCharBonus
-		}
-		prevIsDelimiter = isDelimiter
-	}
+	fillBonuses(bonus, s1)
 
 	var maxScore int32
 	var maxI int
@@ -112,33 +102,32 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 
 	if isDebug() {
 		fmt.Printf("max score = %d (%d, %d)\n\n", maxScore, maxI, maxJ)
-		printSlice := func(m []int32) {
-			fmt.Printf("%4c     ", '|')
-			for i := range n2 {
-				fmt.Printf("%3c ", s2[i])
-			}
-			fmt.Printf("\n-------------------------\n")
-
-			fmt.Print("   | ")
-			for i := 0; i <= n1; i++ {
-				if i != 0 {
-					fmt.Printf("%3c| ", s1[i-1])
-				}
-				base := i * stride
-				for j := 0; j <= n2; j++ {
-					fmt.Printf("%3d ", m[base+j])
-				}
-				fmt.Println()
-			}
-			fmt.Println()
-		}
-		printSlice(H)
-		printSlice(D)
+		printMatrix(s1, s2, H)
+		printMatrix(s1, s2, D)
 	}
 
-	// Determine the matched position.
+	from, to := matchedRange(s1, s2, maxI, maxJ)
 
-	var from, to int
+	// We adjust scores by the weight per one rune.
+	return int(float32(maxScore) * (float32(maxScore) / float32(n1))), [2]int{from, to}
+}
+
+// fillBonuses sets the bonus for each s1 rune that starts a word.
+func fillBonuses(bonus []int32, s1 []rune) {
+	bonus[0] = firstCharBonus
+	prevIsDelimiter := isDelimiter(s1[0])
+	for i, r := range s1[1:] {
+		isDelimiter := isDelimiter(r)
+		if prevIsDelimiter && !isDelimiter {
+			bonus[i] = firstCharBonus
+		}
+		prevIsDelimiter = isDelimiter
+	}
+}
+
+// matchedRange finds the s1 range that contains the matched s2 runes around the best score cell.
+func matchedRange(s1, s2 []rune, maxI, maxJ int) (from, to int) {
+	n1, n2 := len(s1), len(s2)
 	cnt := 1
 
 	// maxJ is the last index of s2.
@@ -168,9 +157,31 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 			cnt++
 		}
 	}
+	return from, to
+}
 
-	// We adjust scores by the weight per one rune.
-	return int(float32(maxScore) * (float32(maxScore) / float32(n1))), [2]int{from, to}
+// printMatrix dumps a score matrix for DEBUG output.
+func printMatrix(s1, s2 []rune, m []int32) {
+	n1, n2 := len(s1), len(s2)
+	stride := n2 + 1
+	fmt.Printf("%4c     ", '|')
+	for i := range n2 {
+		fmt.Printf("%3c ", s2[i])
+	}
+	fmt.Printf("\n-------------------------\n")
+
+	fmt.Print("   | ")
+	for i := 0; i <= n1; i++ {
+		if i != 0 {
+			fmt.Printf("%3c| ", s1[i-1])
+		}
+		base := i * stride
+		for j := 0; j <= n2; j++ {
+			fmt.Printf("%3d ", m[base+j])
+		}
+		fmt.Println()
+	}
+	fmt.Println()
 }
 
 func isDebug() bool {
