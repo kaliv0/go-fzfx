@@ -1311,3 +1311,47 @@ func TestSliceValue(t *testing.T) {
 		})
 	}
 }
+
+func TestInitialQueryCursor(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		query        string
+		wantX        int
+		wantCX       int
+		afterBS      string
+		afterTypingX string
+	}{
+		"ascii":      {query: "ab", wantX: 2, wantCX: 2, afterBS: "a", afterTypingX: "abx"},
+		"accent":     {query: "é", wantX: 1, wantCX: 1, afterBS: "", afterTypingX: "éx"},
+		"wide runes": {query: "日本", wantX: 2, wantCX: 4, afterBS: "日", afterTypingX: "日本x"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, k := range []struct {
+				ev   *tcell.EventKey
+				want string
+			}{
+				{tcell.NewEventKey(tcell.KeyBackspace, "", tcell.ModNone), c.afterBS},
+				{tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone), c.afterTypingX},
+			} {
+				o := defaultOption
+				o.query = c.query
+				f, term := initTestFinderTerm(t, []string{"a"}, o)
+				if f.state.x != c.wantX || f.state.cursorX != c.wantCX {
+					t.Fatalf("x, cursorX = %d, %d, want %d, %d", f.state.x, f.state.cursorX, c.wantX, c.wantCX)
+				}
+				term.pushEvent(k.ev)
+				if err := f.readKey(context.Background()); err != nil {
+					t.Fatalf("readKey: %v", err)
+				}
+				if got := string(f.state.input); got != k.want {
+					t.Errorf("input = %q, want %q", got, k.want)
+				}
+			}
+		})
+	}
+}

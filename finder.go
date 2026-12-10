@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -101,30 +102,23 @@ type finder struct {
 
 func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt) error {
 	if f.term == nil {
-		switch runtime.GOOS {
-		case "linux", "darwin":
-		default:
-			return ErrUnsupportedPlatform
+		if err := f.openTerminal(); err != nil {
+			return err
 		}
-		screen, err := tcell.NewScreen()
-		if err != nil {
-			return fmt.Errorf("failed to new screen: %w", err)
-		}
-		f.term = screen
-		if err := f.term.Init(); err != nil {
-			return fmt.Errorf("failed to initialize screen: %w", err)
-		}
-		f.termEventsChan = f.term.EventQ()
 	}
 	// Bracketed paste lets pasted line breaks and Esc be told apart from real key presses.
 	f.term.EnablePaste()
 
 	f.opt = &opt
-	f.state = state{}
+	f.state = state{
+		items:      items,
+		allMatched: matched,
+		// Copy so later in-place matched edits cannot corrupt allMatched.
+		matched: append([]matching.Matched(nil), matched...),
+	}
 	f.itemCountAtLastFilter = 0
 	f.lastFilterInput = ""
-	f.pendingCursorAdvance = 0
-	f.pendingAdvanceAtCount = 0
+	f.clearPendingAdvanceLocked()
 	f.previewCacheIdx = 0
 	f.previewCacheWidth = -1
 	f.previewCacheHeight = -1
@@ -132,79 +126,99 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	f.paste = pasteState{}
 	f.closed = false
 
-	var cursorPositioned bool
-	if opt.multi {
-		f.state.selection = map[int]int{}
-		f.state.selectionIdx = 1
-
-		// Apply preselection
-		for i := range items {
-			if opt.preselected(i) {
-				f.state.selection[i] = f.state.selectionIdx
-				f.state.selectionIdx++
-			}
-		}
-	} else {
-		// In non-multi mode, set the cursor position to the first preselected item
-		for i := range items {
-			if opt.preselected(i) {
-				cursorPositioned = true
-				// Find the matched item index
-				for j, m := range matched {
-					if m.Idx == i {
-						f.state.y = j
-						f.state.cursorY = min(j, len(matched)-1)
-						break
-					}
-				}
-				break // Only use the first preselected item
-			}
-		}
-	}
-
-	f.state.items = items
-	f.state.allMatched = matched
-	// Copy so later in-place matched edits cannot corrupt allMatched.
-	f.state.matched = append([]matching.Matched(nil), matched...)
-
-	// If no preselected item is found and beginAtTop is true, set the cursor to the last item.
-	// Clamp cursorY to the item band so the far-from-prompt row stays on screen.
-	if !cursorPositioned && opt.beginAtTop && len(f.state.matched) > 0 {
-		last := len(f.state.matched) - 1
-		f.state.y = last
-		_, height := f.term.Size()
-		lay := newScreenLayout(height, len(opt.header) > 0, opt.promptPosition, opt.borderedLayout)
-		if lay.maxCursorY < 0 {
-			f.state.cursorY = 0
-		} else {
-			f.state.cursorY = min(last, lay.maxCursorY)
-		}
+	if !f.applyPreselection() && opt.beginAtTop {
+		f.moveCursorToFarEnd()
 	}
 
 	if !f.syncUI {
-		f.drawTimer = time.AfterFunc(0, func() {
-			f.stateMu.Lock()
-			if f.closed {
-				f.stateMu.Unlock()
-				return
-			}
-			f.drawLocked()
-			f.drawPreviewLocked()
-			f.stateMu.Unlock()
-			f.term.Show()
-		})
-		f.drawTimer.Stop()
+		f.drawTimer = f.newDrawTimer()
 	}
 	f.eventCh = make(chan struct{}, 30) // A large value
 
 	if opt.query != "" {
 		f.state.input = []rune(opt.query)
 		f.state.cursorX = runewidth.StringWidth(opt.query)
-		f.state.x = len(opt.query)
+		f.state.x = len(f.state.input)
 		f.filter()
 	}
 
 	return nil
+}
+
+// openTerminal creates and initializes the tcell screen.
+func (f *finder) openTerminal() error {
+	switch runtime.GOOS {
+	case "linux", "darwin":
+	default:
+		return ErrUnsupportedPlatform
+	}
+	screen, err := tcell.NewScreen()
+	if err != nil {
+		return fmt.Errorf("failed to new screen: %w", err)
+	}
+	f.term = screen
+	if err := f.term.Init(); err != nil {
+		return fmt.Errorf("failed to initialize screen: %w", err)
+	}
+	f.termEventsChan = f.term.EventQ()
+	return nil
+}
+
+// applyPreselection selects preselected items, or puts the single-select cursor on the first one.
+func (f *finder) applyPreselection() (cursorPositioned bool) {
+	s := &f.state
+	if f.opt.multi {
+		s.selection = map[int]int{}
+		s.selectionIdx = 1
+		for i := range s.items {
+			if f.opt.preselected(i) {
+				s.selection[i] = s.selectionIdx
+				s.selectionIdx++
+			}
+		}
+		return false
+	}
+
+	for i := range s.items {
+		if !f.opt.preselected(i) {
+			continue
+		}
+		if j := slices.IndexFunc(s.matched, func(m matching.Matched) bool { return m.Idx == i }); j >= 0 {
+			s.y = j
+			s.cursorY = j
+		}
+		return true
+	}
+	return false
+}
+
+// moveCursorToFarEnd puts the cursor on the last match, keeping its row on screen.
+func (f *finder) moveCursorToFarEnd() {
+	if len(f.state.matched) == 0 {
+		return
+	}
+	last := len(f.state.matched) - 1
+	f.state.y = last
+	_, height := f.term.Size()
+	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
+	f.state.cursorY = max(0, min(last, lay.maxCursorY))
+}
+
+// newDrawTimer returns a stopped timer that redraws the screen when reset.
+func (f *finder) newDrawTimer() *time.Timer {
+	t := time.AfterFunc(0, func() {
+		f.stateMu.Lock()
+		if f.closed {
+			f.stateMu.Unlock()
+			return
+		}
+		f.drawLocked()
+		f.drawPreviewLocked()
+		f.stateMu.Unlock()
+		f.term.Show()
+	})
+	t.Stop()
+	return t
 }
 
 // promptInputMaxWidth is the max StringWidth for the query line.
