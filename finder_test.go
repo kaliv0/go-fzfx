@@ -14,6 +14,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/google/go-cmp/cmp"
+	"github.com/mattn/go-runewidth"
 )
 
 var (
@@ -1010,4 +1011,107 @@ type input struct {
 	key tcell.Key
 	ch  rune
 	mod tcell.ModMask
+}
+
+func TestDeleteWordKeepsTextAfterCursor(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		input  string
+		x      int
+		want   string
+		wantX  int
+		wantCX int
+	}{
+		"cursor at end":            {input: "foo bar", x: 7, want: "foo ", wantX: 4, wantCX: 4},
+		"cursor after space":       {input: "foo bar", x: 4, want: "bar", wantX: 0, wantCX: 0},
+		"cursor before space":      {input: "foo bar", x: 3, want: " bar", wantX: 0, wantCX: 0},
+		"middle word":              {input: "foo bar baz", x: 7, want: "foo  baz", wantX: 4, wantCX: 4},
+		"cursor at start":          {input: "foo bar", x: 0, want: "foo bar", wantX: 0, wantCX: 0},
+		"wide runes keep the tail": {input: "ハロ ハワユ end", x: 6, want: "ハロ  end", wantX: 3, wantCX: 5},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &finder{}
+			f.state.input = []rune(c.input)
+			f.state.x = c.x
+			f.deleteWordLocked()
+
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if f.state.x != c.wantX {
+				t.Errorf("x = %d, want %d", f.state.x, c.wantX)
+			}
+			if f.state.cursorX != c.wantCX {
+				t.Errorf("cursorX = %d, want %d", f.state.cursorX, c.wantCX)
+			}
+		})
+	}
+}
+
+func TestPromptEditingKeys(t *testing.T) {
+	t.Parallel()
+
+	key := func(k tcell.Key, mod tcell.ModMask) *tcell.EventKey { return tcell.NewEventKey(k, "", mod) }
+	alt := func(r string) *tcell.EventKey { return tcell.NewEventKey(tcell.KeyRune, r, tcell.ModAlt) }
+
+	cases := map[string]struct {
+		input  string
+		x      int
+		ev     *tcell.EventKey
+		want   string
+		wantX  int
+		wantCX int
+	}{
+		"left moves one rune":          {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModNone), want: "foo bar", wantX: 6, wantCX: 6},
+		"alt-left moves one word":      {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModAlt), want: "foo bar", wantX: 4, wantCX: 4},
+		"ctrl-left moves one word":     {input: "foo bar", x: 7, ev: key(tcell.KeyLeft, tcell.ModCtrl), want: "foo bar", wantX: 4, wantCX: 4},
+		"alt-b skips spaces then word": {input: "foo bar", x: 4, ev: alt("b"), want: "foo bar", wantX: 0, wantCX: 0},
+		"alt-right moves one word":     {input: "foo bar", x: 0, ev: key(tcell.KeyRight, tcell.ModAlt), want: "foo bar", wantX: 3, wantCX: 3},
+		"ctrl-right moves one word":    {input: "foo bar", x: 0, ev: key(tcell.KeyRight, tcell.ModCtrl), want: "foo bar", wantX: 3, wantCX: 3},
+		"alt-f skips spaces then word": {input: "foo bar", x: 3, ev: alt("f"), want: "foo bar", wantX: 7, wantCX: 7},
+		"alt-f wide runes":             {input: "ハロ ハワユ", x: 0, ev: alt("f"), want: "ハロ ハワユ", wantX: 2, wantCX: 4},
+		"alt-backspace deletes word":   {input: "foo bar baz", x: 7, ev: key(tcell.KeyBackspace, tcell.ModAlt), want: "foo  baz", wantX: 4, wantCX: 4},
+		"backspace deletes one rune":   {input: "foo bar", x: 7, ev: key(tcell.KeyBackspace, tcell.ModNone), want: "foo ba", wantX: 6, wantCX: 6},
+		"alt-d deletes word after":     {input: "foo bar baz", x: 3, ev: alt("d"), want: "foo baz", wantX: 3, wantCX: 3},
+		"alt-d at end does nothing":    {input: "foo", x: 3, ev: alt("d"), want: "foo", wantX: 3, wantCX: 3},
+		"ctrl-k deletes to end":        {input: "foo bar", x: 4, ev: key(tcell.KeyCtrlK, tcell.ModCtrl), want: "foo ", wantX: 4, wantCX: 4},
+		"ctrl-u deletes to start":      {input: "foo bar", x: 4, ev: key(tcell.KeyCtrlU, tcell.ModCtrl), want: "bar", wantX: 0, wantCX: 0},
+		"ctrl-j does nothing":          {input: "foo", x: 3, ev: key(tcell.KeyCtrlJ, tcell.ModCtrl), want: "foo", wantX: 3, wantCX: 3},
+		"other alt rune is not typed":  {input: "foo", x: 3, ev: alt("x"), want: "foo", wantX: 3, wantCX: 3},
+		"plain b is typed":             {input: "foo", x: 3, ev: tcell.NewEventKey(tcell.KeyRune, "b", tcell.ModNone), want: "foob", wantX: 4, wantCX: 4},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := initTestFinder(t, []string{"a", "b", "c"}, defaultOption)
+			f.state.input = []rune(c.input)
+			f.state.x = c.x
+			f.state.cursorX = runewidth.StringWidth(string(f.state.input[:c.x]))
+			y := f.state.y
+
+			move, err := f.handleKeyLocked(c.ev)
+			if err != nil {
+				t.Fatalf("handleKeyLocked: %v", err)
+			}
+			if move != nil || f.state.y != y {
+				t.Errorf("editing key moved the selection")
+			}
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if f.state.x != c.wantX {
+				t.Errorf("x = %d, want %d", f.state.x, c.wantX)
+			}
+			if f.state.cursorX != c.wantCX {
+				t.Errorf("cursorX = %d, want %d", f.state.cursorX, c.wantCX)
+			}
+		})
+	}
 }

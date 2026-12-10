@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -304,14 +303,18 @@ func (f *finder) handleKeyLocked(ek *tcell.EventKey) (*cursorMove, error) {
 	_, height := f.term.Size()
 	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 
+	if f.editWordLocked(ek) {
+		return nil, nil
+	}
+
 	switch ek.Key() {
 	case tcell.KeyEsc, tcell.KeyCtrlC, tcell.KeyCtrlD:
 		return nil, ErrAbort
 	case tcell.KeyEnter:
 		return nil, errEntered
-	case tcell.KeyUp, tcell.KeyCtrlK, tcell.KeyCtrlP:
+	case tcell.KeyUp, tcell.KeyCtrlP:
 		return f.moveCursorLocked(1, lay), nil
-	case tcell.KeyDown, tcell.KeyCtrlJ, tcell.KeyCtrlN:
+	case tcell.KeyDown, tcell.KeyCtrlN:
 		return f.moveCursorLocked(-1, lay), nil
 	case tcell.KeyPgUp:
 		return f.moveCursorLocked(lay.pageScrollBy, lay), nil
@@ -430,27 +433,76 @@ func (f *finder) editInputLocked(key tcell.Key) {
 	case tcell.KeyCtrlW:
 		f.deleteWordLocked()
 	case tcell.KeyCtrlU:
-		s.input = s.input[s.x:]
-		s.cursorX = 0
-		s.x = 0
+		f.deleteInputLocked(0, s.x)
+	case tcell.KeyCtrlK:
+		s.input = s.input[:s.x]
 	}
 }
 
-// deleteWordLocked handles Ctrl-W: cuts the input back to the last space before the cursor.
-func (f *finder) deleteWordLocked() {
+// editWordLocked handles word-wise editing keys and reports whether ek was one.
+// Words are runs of non-space runes, the same rule Ctrl-W uses.
+func (f *finder) editWordLocked(ek *tcell.EventKey) bool {
 	s := &f.state
-	inStr := string(s.input[:s.x])
-	pos := strings.LastIndex(strings.TrimRightFunc(inStr, unicode.IsSpace), " ")
-	if pos == -1 {
-		s.input = []rune{}
-		s.cursorX = 0
-		s.x = 0
-		return
+	alt := ek.Modifiers()&tcell.ModAlt != 0
+	ctrlOrAlt := ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0
+	altRune := func(r string) bool { return alt && ek.Key() == tcell.KeyRune && ek.Str() == r }
+
+	switch {
+	case ek.Key() == tcell.KeyLeft && ctrlOrAlt, altRune("b"):
+		f.setInputXLocked(wordStartBefore(s.input, s.x))
+	case ek.Key() == tcell.KeyRight && ctrlOrAlt, altRune("f"):
+		f.setInputXLocked(wordEndAfter(s.input, s.x))
+	case ek.Key() == tcell.KeyBackspace && alt:
+		f.deleteWordLocked()
+	case altRune("d"):
+		f.deleteInputLocked(s.x, wordEndAfter(s.input, s.x))
+	default:
+		return false
 	}
-	pos = utf8.RuneCountInString(inStr[:pos])
-	s.input = s.input[:pos+1]
-	s.cursorX = runewidth.StringWidth(string(s.input))
-	s.x = len(s.input)
+	return true
+}
+
+// deleteWordLocked handles Ctrl-W and Alt-Backspace: deletes the word before
+// the cursor (plus any spaces up to the cursor) and keeps the text after it.
+func (f *finder) deleteWordLocked() {
+	f.deleteInputLocked(wordStartBefore(f.state.input, f.state.x), f.state.x)
+}
+
+// deleteInputLocked removes input[from:to] and puts the prompt cursor at from.
+func (f *finder) deleteInputLocked(from, to int) {
+	s := &f.state
+	s.input = append(s.input[:from], s.input[to:]...)
+	f.setInputXLocked(from)
+}
+
+// setInputXLocked moves the prompt cursor to rune index x.
+func (f *finder) setInputXLocked(x int) {
+	f.state.x = x
+	f.state.cursorX = runewidth.StringWidth(string(f.state.input[:x]))
+}
+
+// wordStartBefore returns the index where the word before x starts,
+// skipping any spaces directly left of x first.
+func wordStartBefore(in []rune, x int) int {
+	for x > 0 && unicode.IsSpace(in[x-1]) {
+		x--
+	}
+	for x > 0 && !unicode.IsSpace(in[x-1]) {
+		x--
+	}
+	return x
+}
+
+// wordEndAfter returns the index just past the word after x,
+// skipping any spaces directly right of x first.
+func wordEndAfter(in []rune, x int) int {
+	for x < len(in) && unicode.IsSpace(in[x]) {
+		x++
+	}
+	for x < len(in) && !unicode.IsSpace(in[x]) {
+		x++
+	}
+	return x
 }
 
 // moveCursorScreen moves selection by delta in screen direction.
