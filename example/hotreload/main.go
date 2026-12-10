@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -25,6 +26,7 @@ func main() {
 		mut    sync.RWMutex
 		filter atomic.Uint64
 		cursor atomic.Uint64
+		errc   = make(chan error, 1)
 	)
 
 	go func() {
@@ -35,6 +37,9 @@ func main() {
 			mut.Unlock()
 			// Slow appends so the live reload is visible in the TUI.
 			time.Sleep(50 * time.Millisecond)
+		}
+		if err := s.Err(); err != nil {
+			errc <- err
 		}
 	}()
 
@@ -54,6 +59,17 @@ func main() {
 			cursor.Add(1)
 		}),
 	)
+
+	select {
+	case err := <-errc:
+		fmt.Fprintln(os.Stderr, "reading stdin:", err)
+	default:
+	}
+
+	if errors.Is(err, fzfx.ErrAbort) {
+		fmt.Println("cancelled")
+		return
+	}
 	if err != nil {
 		log.Fatal(err)
 	}

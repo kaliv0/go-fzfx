@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -65,6 +66,10 @@ func singleExample() {
 			fzfx.WithPreselected(func(i int) bool { return i == 1 }),
 		)...,
 	)
+	if errors.Is(err, fzfx.ErrAbort) {
+		fmt.Println("cancelled")
+		return
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -81,6 +86,10 @@ func multiExample() {
 			}),
 		)...,
 	)
+	if errors.Is(err, fzfx.ErrAbort) {
+		fmt.Println("cancelled")
+		return
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -100,6 +109,10 @@ func exactExample() {
 			fzfx.WithMatchStrategy(fzfx.MatchExact),
 		)...,
 	)
+	if errors.Is(err, fzfx.ErrAbort) {
+		fmt.Println("cancelled")
+		return
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
