@@ -39,7 +39,7 @@ func initTestFinder(t *testing.T, items []string, opt opt) *finder {
 
 func initTestFinderTerm(t *testing.T, items []string, opt opt) (*finder, *terminalMock) {
 	t.Helper()
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	if err := f.initFinder(append([]string(nil), items...), allMatchedFor(items), opt); err != nil {
 		t.Fatalf("initFinder: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestOnFilter_exitPaths(t *testing.T) {
 func TestOnFilter_afterUnlock(t *testing.T) {
 	t.Parallel()
 
-	f, _ := NewWithMockedTerminal()
+	f, _ := newMockedFinder()
 	opt := defaultOption
 	done := make(chan struct{})
 	opt.onFilter = func(query string, matchCount int) {
@@ -305,7 +305,7 @@ func TestOnCursor_afterUnlock(t *testing.T) {
 
 	items := []string{"alpha", "beta", "gamma"}
 	opt := defaultOption
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	done := make(chan struct{})
 	opt.onCursor = func(query string, cursorIndex, matchCount int, moved bool) {
 		locked := make(chan struct{})

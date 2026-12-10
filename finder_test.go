@@ -258,7 +258,7 @@ func TestFind(t *testing.T) {
 
 			events := c.events
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -300,7 +300,7 @@ func TestFind_hotReloadLiveGrowth(t *testing.T) {
 	items := []string{"apple", "apricot"}
 	var mu sync.RWMutex
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 
 	grown := make(chan struct{})
 	var grownOnce sync.Once
@@ -398,7 +398,7 @@ func TestFind_enter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events := append(append([]tcell.Event{}, c.events...), key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -531,7 +531,7 @@ func TestFind_preview(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			end := key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone})
 			if c.abort {
 				end = key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})
@@ -567,7 +567,7 @@ func TestFind_preview(t *testing.T) {
 func TestFind_withContext(t *testing.T) {
 	t.Parallel()
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	events := append(runes("adrena"), keys(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})...)
 	term.setEvents(events...)
 
@@ -602,7 +602,7 @@ func TestFind_WithQuery(t *testing.T) {
 	)
 
 	t.Run("no initial query", func(t *testing.T) {
-		f, term := NewWithMockedTerminal()
+		f, term := newMockedFinder()
 		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
@@ -619,7 +619,7 @@ func TestFind_WithQuery(t *testing.T) {
 	})
 
 	t.Run("has initial query", func(t *testing.T) {
-		f, term := NewWithMockedTerminal()
+		f, term := newMockedFinder()
 		term.setEvents(events...)
 
 		assertWithGolden(t, func(t *testing.T) string {
@@ -667,7 +667,7 @@ func TestFind_WithSelectOne(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			assertWithGolden(t, func(t *testing.T) string {
@@ -703,7 +703,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("not a slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		_, err := f.Find("", func(i int) string { return "" })
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -713,7 +713,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("itemFunc is nil", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		_, err := f.Find([]string{}, nil)
 		if err == nil {
 			t.Error("Find must return an error, but got nil")
@@ -723,7 +723,7 @@ func TestFind_error(t *testing.T) {
 	t.Run("hot reload requires pointer to slice", func(t *testing.T) {
 		t.Parallel()
 
-		f := New()
+		f := &finder{}
 		var mu sync.RWMutex
 		_, err := f.Find(
 			[]string{"a"},
@@ -739,7 +739,7 @@ func TestFind_error(t *testing.T) {
 func TestFind_WithPreselected(t *testing.T) {
 	t.Parallel()
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 
 	idx, err := f.Find(
@@ -759,7 +759,7 @@ func TestFind_WithMatchStrategy(t *testing.T) {
 	t.Parallel()
 
 	items := []string{"ab c", "xabcy", "other"}
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 
 	idx, err := f.Find(
@@ -786,7 +786,7 @@ func TestFind_WithOnCursor(t *testing.T) {
 	}
 	calls := make(chan cursorCall, 8)
 
-	f, term := NewWithMockedTerminal()
+	f, term := newMockedFinder()
 	term.setEvents(
 		key(input{tcell.KeyUp, rune(tcell.KeyUp), tcell.ModNone}),
 		key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}),
@@ -877,7 +877,7 @@ func TestFindMulti(t *testing.T) {
 
 			events := c.events
 
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEnter, rune(tcell.KeyEnter), tcell.ModNone}))
 			term.setEvents(events...)
 
@@ -934,7 +934,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(events...)
 
 			_, err := f.Find(
@@ -952,7 +952,7 @@ func BenchmarkFind(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			f, term := NewWithMockedTerminal()
+			f, term := newMockedFinder()
 			term.setEvents(events...)
 
 			var mu sync.RWMutex

@@ -87,10 +87,6 @@ type finder struct {
 	syncUI bool
 }
 
-func newFinder() *finder {
-	return &finder{}
-}
-
 func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt) error {
 	if f.term == nil {
 		switch runtime.GOOS {
@@ -596,7 +592,7 @@ func (f *finder) selectedIndices() ([]int, error) {
 // itemFunc maps each index to the list label; a nil itemFunc returns an error.
 // Returns ErrAbort when the session ends with no selection.
 func Find(slice any, itemFunc func(i int) string, opts ...Option) (int, error) {
-	f := newFinder()
+	f := &finder{}
 	return f.Find(slice, itemFunc, opts...)
 }
 
@@ -611,7 +607,7 @@ func (f *finder) Find(slice any, itemFunc func(i int) string, opts ...Option) (i
 
 // FindMulti is similar to Find but Tab toggles multi-select before Enter confirms.
 func FindMulti(slice any, itemFunc func(i int) string, opts ...Option) ([]int, error) {
-	f := newFinder()
+	f := &finder{}
 	return f.FindMulti(slice, itemFunc, opts...)
 }
 

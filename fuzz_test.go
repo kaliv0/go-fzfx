@@ -16,7 +16,7 @@ func FuzzPreviewWindow(f *testing.F) {
 	f.Add("foo\x1b[31;1;44;0;90;105;38;5;12;48;5;226;38;2;10;20;30;48;2;200;100;50mbar")
 
 	f.Fuzz(func(t *testing.T, s string) {
-		finder, term := NewWithMockedTerminal()
+		finder, term := newMockedFinder()
 		events := []tcell.Event{key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone})}
 		term.setEvents(events...)
 

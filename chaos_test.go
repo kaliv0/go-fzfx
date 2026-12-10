@@ -129,7 +129,7 @@ func TestChaos(t *testing.T) {
 			// Per-case copy so hot-reload appends do not mutate the package fixture.
 			items := slices.Clone(tracks)
 
-			finder, term := NewWithMockedTerminal()
+			finder, term := newMockedFinder()
 			events = append(events, key(input{tcell.KeyEsc, rune(tcell.KeyEsc), tcell.ModNone}))
 
 			term.setEvents(events...)
