@@ -57,6 +57,14 @@ type state struct {
 	selectionIdx int
 }
 
+// pasteState tracks an in-progress bracketed paste.
+type pasteState struct {
+	active   bool
+	startLen int  // input length when the paste began; refilter once at the end if it changed
+	inserted bool // this paste has inserted at least one rune
+	sep      bool // a line break or tab is waiting to become a single space
+}
+
 type finder struct {
 	term      terminal
 	stateMu   sync.RWMutex
@@ -82,6 +90,8 @@ type finder struct {
 	previewCacheHeight int
 	previewCacheText   string
 
+	paste pasteState
+
 	// syncUI is true when a mocked terminal is installed. Draw and event filter run inline.
 	syncUI bool
 }
@@ -103,6 +113,8 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 		}
 		f.termEventsChan = f.term.EventQ()
 	}
+	// Bracketed paste lets pasted line breaks and Esc be told apart from real key presses.
+	f.term.EnablePaste()
 
 	f.opt = &opt
 	f.state = state{}
@@ -114,6 +126,7 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 	f.previewCacheWidth = -1
 	f.previewCacheHeight = -1
 	f.previewCacheText = ""
+	f.paste = pasteState{}
 
 	var cursorPositioned bool
 	if opt.multi {
@@ -230,13 +243,6 @@ func inputFitsRune(input []rune, r rune, maxWidth int) bool {
 // errEntered in case of enter key, and a context error when the passed
 // context is cancelled.
 func (f *finder) readKey(ctx context.Context) error {
-	prevInputLen := f.inputLen()
-	defer func() {
-		if f.inputLen() != prevInputLen {
-			f.eventCh <- struct{}{}
-		}
-	}()
-
 	var e tcell.Event
 	select {
 	case e = <-f.termEventsChan:
@@ -245,19 +251,22 @@ func (f *finder) readKey(ctx context.Context) error {
 	}
 
 	f.stateMu.Lock()
+	prevInputLen := len(f.state.input)
+	if f.paste.active {
+		// Compare against the input before the paste, so a paste refilters once, at its end.
+		prevInputLen = f.paste.startLen
+	}
 	cursor, err := f.handleEventLocked(e)
+	refilter := !f.paste.active && len(f.state.input) != prevInputLen
 	f.stateMu.Unlock()
 
 	if cursor != nil {
 		f.notifyCursor(cursor.query, cursor.index, cursor.matchCount, cursor.moved)
 	}
+	if refilter {
+		f.eventCh <- struct{}{}
+	}
 	return err
-}
-
-func (f *finder) inputLen() int {
-	f.stateMu.RLock()
-	defer f.stateMu.RUnlock()
-	return len(f.state.input)
 }
 
 // cursorMove is a cursor step to report via WithOnCursor once stateMu is released.
@@ -275,10 +284,48 @@ func (f *finder) handleEventLocked(e tcell.Event) (*cursorMove, error) {
 	switch ev := e.(type) {
 	case *tcell.EventResize:
 		f.handleResizeLocked()
+	case *tcell.EventPaste:
+		f.handlePasteMarkerLocked(ev)
 	case *tcell.EventKey:
 		return f.handleKeyLocked(ev)
 	}
 	return nil, nil
+}
+
+// handlePasteMarkerLocked starts or ends a bracketed paste.
+func (f *finder) handlePasteMarkerLocked(ev *tcell.EventPaste) {
+	if ev.End() {
+		f.paste.active = false
+		return
+	}
+	if !f.paste.active {
+		f.paste = pasteState{active: true, startLen: len(f.state.input)}
+	}
+}
+
+// pasteKeyLocked inserts pasted text. Runs of line breaks and tabs between pasted
+// words become one space, so a paste can never submit, toggle or cancel; other
+// control keys are dropped. Ctrl-C still cancels, as a way out if the terminal
+// never sends the paste end marker.
+func (f *finder) pasteKeyLocked(ek *tcell.EventKey, lay screenLayout) error {
+	switch ek.Key() {
+	case tcell.KeyCtrlC:
+		return ErrAbort
+	case tcell.KeyEnter, tcell.KeyCtrlJ, tcell.KeyTab:
+		f.paste.sep = f.paste.inserted
+	case tcell.KeyRune:
+		r := typedRune(ek)
+		if r == 0 {
+			return nil
+		}
+		if f.paste.sep {
+			f.insertRuneLocked(' ', lay)
+			f.paste.sep = false
+		}
+		f.insertRuneLocked(r, lay)
+		f.paste.inserted = true
+	}
+	return nil
 }
 
 // handleResizeLocked clamps the cursor row and prompt input to the new screen size.
@@ -303,6 +350,9 @@ func (f *finder) handleKeyLocked(ek *tcell.EventKey) (*cursorMove, error) {
 	_, height := f.term.Size()
 	lay := newScreenLayout(height, len(f.opt.header) > 0, f.opt.promptPosition, f.opt.borderedLayout)
 
+	if f.paste.active {
+		return nil, f.pasteKeyLocked(ek, lay)
+	}
 	if f.editWordLocked(ek) {
 		return nil, nil
 	}
@@ -323,7 +373,9 @@ func (f *finder) handleKeyLocked(ek *tcell.EventKey) (*cursorMove, error) {
 	case tcell.KeyTab:
 		f.toggleSelectionLocked()
 	case tcell.KeyRune:
-		f.insertRuneLocked(ek, lay)
+		if r := typedRune(ek); r != 0 {
+			f.insertRuneLocked(r, lay)
+		}
 	default:
 		f.editInputLocked(ek.Key())
 	}
@@ -374,18 +426,21 @@ func (f *finder) toggleSelectionLocked() {
 	f.state.selectionIdx++
 }
 
-// insertRuneLocked inserts the typed rune at the prompt cursor if it fits the prompt width.
-func (f *finder) insertRuneLocked(ek *tcell.EventKey, lay screenLayout) {
+// typedRune returns the character a rune key event types, or 0 when it types
+// nothing (no text, or Ctrl/Alt held).
+func typedRune(ek *tcell.EventKey) rune {
 	if ek.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
-		return
+		return 0
 	}
-	r := rune(0)
-	if s := ek.Str(); s != "" {
-		r, _ = utf8.DecodeRuneInString(s)
+	r, _ := utf8.DecodeRuneInString(ek.Str())
+	if r == utf8.RuneError {
+		return 0
 	}
-	if r == 0 {
-		return
-	}
+	return r
+}
+
+// insertRuneLocked inserts r at the prompt cursor if it fits the prompt width.
+func (f *finder) insertRuneLocked(r rune, lay screenLayout) {
 	width, height := f.term.Size()
 	if !inputFitsRune(f.state.input, r, promptInputMaxWidth(width, height, f.opt, lay)) {
 		return

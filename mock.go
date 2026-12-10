@@ -35,6 +35,8 @@ func (m *terminalMock) Init() error {
 
 func (m *terminalMock) Fini() {}
 
+func (m *terminalMock) EnablePaste() {}
+
 func (m *terminalMock) Clear() {
 	m.buf.Fill(' ', tcell.StyleDefault)
 }

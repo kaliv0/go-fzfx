@@ -1115,3 +1115,81 @@ func TestPromptEditingKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestBracketedPaste(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		ev      tcell.Event
+		wantErr error
+	}
+	paste := func(text string) []step {
+		steps := []step{{ev: tcell.NewEventPaste(true)}}
+		for _, r := range text {
+			// Same events tcell's parser produces for pasted bytes (CR -> Enter, LF -> Ctrl-J, ...).
+			steps = append(steps, step{ev: tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone)})
+		}
+		return append(steps, step{ev: tcell.NewEventPaste(false)})
+	}
+	key := func(k tcell.Key, wantErr error) step {
+		return step{ev: tcell.NewEventKey(k, "", tcell.ModNone), wantErr: wantErr}
+	}
+	join := func(parts ...[]step) []step {
+		var out []step
+		for _, p := range parts {
+			out = append(out, p...)
+		}
+		return out
+	}
+
+	cases := map[string]struct {
+		steps        []step
+		want         string
+		wantRefilter int
+	}{
+		"trailing CR does not submit": {steps: paste("foo\r"), want: "foo", wantRefilter: 1},
+		"CRLF between lines":          {steps: paste("foo\r\nbar"), want: "foo bar", wantRefilter: 1},
+		"leading and blank lines":     {steps: paste("\nfoo\n\n"), want: "foo", wantRefilter: 1},
+		"tab becomes space":           {steps: paste("a\tb"), want: "a b", wantRefilter: 1},
+		"esc inside paste is ignored": {steps: paste("fo\x1bo"), want: "foo", wantRefilter: 1},
+		"wide runes":                  {steps: paste("ハロ\nハワユ"), want: "ハロ ハワユ", wantRefilter: 1},
+		"empty paste":                 {steps: paste("\r\n"), want: "", wantRefilter: 0},
+		"ctrl-c still cancels": {
+			steps: append(paste("fo")[:3], key(tcell.KeyCtrlC, ErrAbort)),
+			want:  "fo",
+		},
+		"keys work again after paste": {
+			steps:        join(paste("foo"), []step{key(tcell.KeyEnter, errEntered)}),
+			want:         "foo",
+			wantRefilter: 1,
+		},
+		"typing then paste": {
+			steps: join(
+				[]step{{ev: tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone)}},
+				paste(" y\n"),
+			),
+			want:         "x y",
+			wantRefilter: 2,
+		},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, term := initTestFinderTerm(t, []string{"a", "b"}, defaultOption)
+			for i, s := range c.steps {
+				term.pushEvent(s.ev)
+				if err := f.readKey(context.Background()); !errors.Is(err, s.wantErr) {
+					t.Fatalf("step %d: readKey err = %v, want %v", i, err, s.wantErr)
+				}
+			}
+			if got := string(f.state.input); got != c.want {
+				t.Errorf("input = %q, want %q", got, c.want)
+			}
+			if got := len(f.eventCh); got != c.wantRefilter {
+				t.Errorf("refilter signals = %d, want %d", got, c.wantRefilter)
+			}
+		})
+	}
+}
