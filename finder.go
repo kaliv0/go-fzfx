@@ -602,61 +602,28 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 		o(&opt)
 	}
 
-	rv := reflect.ValueOf(slice)
-	if opt.hotReload && (rv.Kind() != reflect.Pointer || reflect.Indirect(rv).Kind() != reflect.Slice) {
-		return nil, fmt.Errorf("the first argument must be a pointer to a slice, but got %T", slice)
-	} else if !opt.hotReload && rv.Kind() != reflect.Slice {
-		return nil, fmt.Errorf("the first argument must be a slice, but got %T", slice)
+	rv, err := sliceValue(slice, opt.hotReload)
+	if err != nil {
+		return nil, err
 	}
+
+	parent := opt.context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 
 	var (
 		items   []string
 		matched []matching.Matched
 	)
-
-	var parentContext context.Context
-	if opt.context != nil {
-		parentContext = opt.context
-	} else {
-		parentContext = context.Background()
-	}
-
-	ctx, cancel := context.WithCancel(parentContext)
-	defer cancel()
-
 	inited := make(chan struct{})
-	if opt.hotReload && rv.Kind() == reflect.Pointer {
+	if opt.hotReload {
 		opt.hotReloadLock.Lock()
-		rvv := reflect.Indirect(rv)
-		items, matched = makeItems(rvv.Len(), itemFunc)
+		items, matched = makeItems(rv.Len(), itemFunc)
 		opt.hotReloadLock.Unlock()
-
-		go func() {
-			select {
-			case <-inited:
-			case <-ctx.Done():
-				return
-			}
-
-			prev := len(items)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(30 * time.Millisecond):
-					opt.hotReloadLock.Lock()
-					curr := rvv.Len()
-					next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
-					opt.hotReloadLock.Unlock()
-					if !changed {
-						continue
-					}
-					f.updateItems(next, nextMatched)
-					items = next
-					prev = curr
-				}
-			}
-		}()
+		go f.pollHotReload(ctx, inited, rv, items, itemFunc, opt.hotReloadLock)
 	} else {
 		items, matched = makeItems(rv.Len(), itemFunc)
 	}
@@ -673,39 +640,86 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	}
 
 	if !f.syncUI {
-		go func() {
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-f.eventCh:
-					f.filter()
-					f.draw(0)
-				}
-			}
-		}()
+		go f.runFilterLoop(ctx)
+	}
+	return f.runKeyLoop(ctx)
+}
+
+// sliceValue returns the slice to read items from. Hot reload needs a pointer to a slice.
+func sliceValue(slice any, hotReload bool) (reflect.Value, error) {
+	rv := reflect.ValueOf(slice)
+	if hotReload {
+		if rv.Kind() != reflect.Pointer || rv.Elem().Kind() != reflect.Slice {
+			return reflect.Value{}, fmt.Errorf("the first argument must be a pointer to a slice, but got %T", slice)
+		}
+		return rv.Elem(), nil
+	}
+	if rv.Kind() != reflect.Slice {
+		return reflect.Value{}, fmt.Errorf("the first argument must be a slice, but got %T", slice)
+	}
+	return rv, nil
+}
+
+// pollHotReload syncs items with the caller slice every 30ms until ctx ends.
+func (f *finder) pollHotReload(ctx context.Context, inited <-chan struct{}, rv reflect.Value, items []string, itemFunc func(int) string, lock sync.Locker) {
+	select {
+	case <-inited:
+	case <-ctx.Done():
+		return
 	}
 
+	prev := len(items)
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
-			f.draw(10 * time.Millisecond)
+			return
+		case <-time.After(30 * time.Millisecond):
+			lock.Lock()
+			curr := rv.Len()
+			next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
+			lock.Unlock()
+			if !changed {
+				continue
+			}
+			f.updateItems(next, nextMatched)
+			items, prev = next, curr
+		}
+	}
+}
 
-			err := f.readKey(ctx)
-			if f.syncUI {
-				f.syncPendingFilter()
-			}
-			switch {
-			case errors.Is(err, ErrAbort):
-				return nil, ErrAbort
-			case errors.Is(err, errEntered):
-				return f.selectedIndices()
-			case err != nil:
-				return nil, fmt.Errorf("failed to read a key: %w", err)
-			default:
-			}
+// runFilterLoop refilters and redraws on each request until ctx ends.
+func (f *finder) runFilterLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-f.eventCh:
+			f.filter()
+			f.draw(0)
+		}
+	}
+}
+
+// runKeyLoop handles key events until the user accepts or aborts, or ctx ends.
+func (f *finder) runKeyLoop(ctx context.Context) ([]int, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		f.draw(10 * time.Millisecond)
+
+		err := f.readKey(ctx)
+		if f.syncUI {
+			f.syncPendingFilter()
+		}
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrAbort):
+			return nil, ErrAbort
+		case errors.Is(err, errEntered):
+			return f.selectedIndices()
+		default:
+			return nil, fmt.Errorf("failed to read a key: %w", err)
 		}
 	}
 }

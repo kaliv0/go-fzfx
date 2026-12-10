@@ -1266,3 +1266,48 @@ func TestRefilterRequestsDoNotBlockOnFullQueue(t *testing.T) {
 		t.Fatal("refilter request blocked on a full queue")
 	}
 }
+
+func TestSliceValue(t *testing.T) {
+	t.Parallel()
+
+	items := []string{"a", "b"}
+	const (
+		wantPointer = "the first argument must be a pointer to a slice, but got "
+		wantSlice   = "the first argument must be a slice, but got "
+	)
+	cases := map[string]struct {
+		slice     any
+		hotReload bool
+		wantErr   string
+		wantLen   int
+	}{
+		"slice":                       {slice: items, wantLen: 2},
+		"pointer with hot reload":     {slice: &items, hotReload: true, wantLen: 2},
+		"pointer without hot reload":  {slice: &items, wantErr: wantSlice + "*[]string"},
+		"nil without hot reload":      {slice: nil, wantErr: wantSlice + "<nil>"},
+		"slice with hot reload":       {slice: items, hotReload: true, wantErr: wantPointer + "[]string"},
+		"nil with hot reload":         {slice: nil, hotReload: true, wantErr: wantPointer + "<nil>"},
+		"nil pointer with hot reload": {slice: (*[]string)(nil), hotReload: true, wantErr: wantPointer + "*[]string"},
+		"pointer to non-slice":        {slice: new(int), hotReload: true, wantErr: wantPointer + "*int"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rv, err := sliceValue(c.slice, c.hotReload)
+			if c.wantErr != "" {
+				if err == nil || err.Error() != c.wantErr {
+					t.Fatalf("err = %v, want %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if rv.Len() != c.wantLen {
+				t.Errorf("len = %d, want %d", rv.Len(), c.wantLen)
+			}
+		})
+	}
+}
