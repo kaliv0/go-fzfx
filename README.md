@@ -14,7 +14,7 @@ import "github.com/kaliv0/go-fzfx"
 ```
 
 <p align="center">
-  <img src="assets/demo.png" alt="demo" width="75%"/>
+  <img src="assets/demo.png" alt="demo"/>
 </p>
 
 ## Install
@@ -23,7 +23,7 @@ import "github.com/kaliv0/go-fzfx"
 go get github.com/kaliv0/go-fzfx
 ```
 
-Runs on Linux and macOS through [tcell/v3](https://github.com/gdamore/tcell).
+Runs on Linux and macOS through [tcell](https://github.com/gdamore/tcell).
 
 ## Quick start
 
