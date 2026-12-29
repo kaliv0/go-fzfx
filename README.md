@@ -7,7 +7,8 @@
 [![PkgGoDev](https://pkg.go.dev/badge/github.com/kaliv0/go-fzfx)](https://pkg.go.dev/github.com/kaliv0/go-fzfx)
 [![GitHub Actions](https://github.com/kaliv0/go-fzfx/actions/workflows/build.yml/badge.svg)](https://github.com/kaliv0/go-fzfx/actions/workflows/build.yml)
 
-`Fzfx` is a next iteration of [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder). It is an fzf-like fuzzy finder packaged as a Go library, so a CLI can offer interactive picking without calling out to a separate binary.
+`Fzfx` is a fuzzy-finder library with a built-in interactive TUI, requiring no external binaries.
+<br>It is inspired by [ktr0731/go-fuzzyfinder](https://github.com/ktr0731/go-fuzzyfinder).
 
 ```go
 import "github.com/kaliv0/go-fzfx"
