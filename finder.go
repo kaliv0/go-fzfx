@@ -30,6 +30,16 @@ var (
 	errEntered             = errors.New("entered")
 )
 
+const (
+	keyDrawDelay      = 10 * time.Millisecond // groups the redraws of fast key presses
+	hotReloadInterval = 30 * time.Millisecond
+
+	// Limits for restoring the terminal after a panic.
+	panicLockWait    = 100 * time.Millisecond
+	panicDrainTime   = 200 * time.Millisecond
+	panicRestoreWait = time.Second // includes panicDrainTime
+)
+
 type state struct {
 	items      []string           // All item names.
 	allMatched []matching.Matched // All items.
@@ -60,7 +70,6 @@ type state struct {
 // pasteState tracks an in-progress bracketed paste.
 type pasteState struct {
 	active   bool
-	startLen int  // input length when the paste began, refilter once at the end if it changed
 	inserted bool // this paste has inserted at least one rune
 	sep      bool // a line break or tab is waiting to become a single space
 }
@@ -71,9 +80,13 @@ type finder struct {
 	state     state
 	drawTimer *time.Timer
 	eventCh   chan struct{}
-	opt       *opt
+	// filterDone is signaled after each pass of the filter loop.
+	filterDone chan struct{}
+	opt        *opt
 
 	termEventsChan <-chan tcell.Event
+	// keptEvents arrived while awaitFilter was waiting. readKey takes them first.
+	keptEvents []tcell.Event
 
 	itemCountAtLastFilter int
 	lastFilterInput       string
@@ -106,6 +119,7 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 			return err
 		}
 	}
+	defer f.restoreOnPanic()
 	// Bracketed paste lets pasted line breaks and Esc be told apart from real key presses.
 	f.term.EnablePaste()
 
@@ -130,16 +144,20 @@ func (f *finder) initFinder(items []string, matched []matching.Matched, opt opt)
 		f.moveCursorToFarEnd()
 	}
 
-	if !f.syncUI {
-		f.drawTimer = f.newDrawTimer()
-	}
 	f.eventCh = make(chan struct{}, 30) // A large value
+	f.filterDone = make(chan struct{}, 1)
+	f.keptEvents = nil
 
 	if opt.query != "" {
 		f.state.input = []rune(opt.query)
 		f.state.cursorX = runewidth.StringWidth(opt.query)
 		f.state.x = len(f.state.input)
 		f.filter()
+	}
+
+	// Last, because the timer may draw once before it is stopped.
+	if !f.syncUI {
+		f.drawTimer = f.newDrawTimer()
 	}
 
 	return nil
@@ -206,19 +224,23 @@ func (f *finder) moveCursorToFarEnd() {
 
 // newDrawTimer returns a stopped timer that redraws the screen when reset.
 func (f *finder) newDrawTimer() *time.Timer {
-	t := time.AfterFunc(0, func() {
-		f.stateMu.Lock()
-		if f.closed {
-			f.stateMu.Unlock()
-			return
-		}
-		f.drawLocked()
-		f.drawPreviewLocked()
-		f.stateMu.Unlock()
-		f.term.Show()
-	})
+	t := time.AfterFunc(0, f.paint)
 	t.Stop()
 	return t
+}
+
+// paint draws the screen unless the session has ended.
+func (f *finder) paint() {
+	defer f.restoreOnPanic()
+	f.stateMu.Lock()
+	if f.closed {
+		f.stateMu.Unlock()
+		return
+	}
+	f.drawLocked()
+	f.drawPreviewLocked()
+	f.stateMu.Unlock()
+	f.term.Show()
 }
 
 // promptInputMaxWidth is the max StringWidth for the query line.
@@ -266,20 +288,29 @@ func inputFitsRune(input []rune, r rune, maxWidth int) bool {
 // context is cancelled.
 func (f *finder) readKey(ctx context.Context) error {
 	var e tcell.Event
-	select {
-	case e = <-f.termEventsChan:
-	case <-ctx.Done():
-		return ctx.Err()
+	if len(f.keptEvents) > 0 {
+		e, f.keptEvents = f.keptEvents[0], f.keptEvents[1:]
+	} else {
+		select {
+		case e = <-f.termEventsChan:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if f.usesMatches(e) {
+		if err := f.awaitFilter(ctx); err != nil {
+			return err
+		}
 	}
 
 	f.stateMu.Lock()
-	prevInputLen := len(f.state.input)
+	prevInput := string(f.state.input)
 	if f.paste.active {
-		// Compare against the input before the paste, so a paste refilters once, at its end.
-		prevInputLen = f.paste.startLen
+		// A paste refilters once, at its end. Hot reload may have filtered a part of it, so compare with the last pass.
+		prevInput = f.lastFilterInput
 	}
 	cursor, err := f.handleEventLocked(e)
-	refilter := !f.paste.active && len(f.state.input) != prevInputLen
+	refilter := !f.paste.active && string(f.state.input) != prevInput
 	f.stateMu.Unlock()
 
 	if cursor != nil {
@@ -289,6 +320,56 @@ func (f *finder) readKey(ctx context.Context) error {
 		f.requestRefilter()
 	}
 	return err
+}
+
+// usesMatches reports whether e acts on the match list, so the list must belong to the current query.
+func (f *finder) usesMatches(e tcell.Event) bool {
+	ek, ok := e.(*tcell.EventKey)
+	if !ok || f.paste.active {
+		return false
+	}
+	return ek.Key() == tcell.KeyEnter || f.opt.multi && ek.Key() == tcell.KeyTab
+}
+
+// awaitFilter waits until the matches belong to the current query.
+// Cancel keys return ErrAbort at once. Other events are kept for readKey.
+func (f *finder) awaitFilter(ctx context.Context) error {
+	if f.syncUI {
+		return nil
+	}
+	for f.queryOutdated() {
+		select {
+		case <-f.filterDone:
+		case e := <-f.termEventsChan:
+			if f.cancelsWait(e) {
+				return ErrAbort
+			}
+			f.keptEvents = append(f.keptEvents, e)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// cancelsWait reports whether e is a cancel key. In pasted text only Ctrl-C is one.
+func (f *finder) cancelsWait(e tcell.Event) bool {
+	ek, ok := e.(*tcell.EventKey)
+	if !ok {
+		return false
+	}
+	switch ek.Key() {
+	case tcell.KeyCtrlC:
+		return true
+	case tcell.KeyEsc, tcell.KeyCtrlD:
+		for _, kept := range slices.Backward(f.keptEvents) {
+			if p, ok := kept.(*tcell.EventPaste); ok {
+				return p.End()
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // cursorMove is a cursor step to report via WithOnCursor once stateMu is released.
@@ -321,7 +402,7 @@ func (f *finder) handlePasteMarkerLocked(ev *tcell.EventPaste) {
 		return
 	}
 	if !f.paste.active {
-		f.paste = pasteState{active: true, startLen: len(f.state.input)}
+		f.paste = pasteState{active: true}
 	}
 }
 
@@ -625,6 +706,9 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
+	var wg sync.WaitGroup
+	// Runs after cancel, so that no callback runs after the session.
+	defer wg.Wait()
 	defer cancel()
 
 	var (
@@ -636,7 +720,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 		opt.hotReloadLock.Lock()
 		items, matched = makeItems(rv.Len(), itemFunc)
 		opt.hotReloadLock.Unlock()
-		go f.pollHotReload(ctx, inited, rv, items, itemFunc, opt.hotReloadLock)
+		wg.Go(func() { f.pollHotReload(ctx, inited, rv, items, itemFunc, opt.hotReloadLock) })
 	} else {
 		items, matched = makeItems(rv.Len(), itemFunc)
 	}
@@ -653,7 +737,7 @@ func (f *finder) find(slice any, itemFunc func(i int) string, opts []Option) ([]
 	}
 
 	if !f.syncUI {
-		go f.runFilterLoop(ctx)
+		wg.Go(func() { f.runFilterLoop(ctx) })
 	}
 	return f.runKeyLoop(ctx)
 }
@@ -673,8 +757,9 @@ func sliceValue(slice any, hotReload bool) (reflect.Value, error) {
 	return rv, nil
 }
 
-// pollHotReload syncs items with the caller slice every 30ms until ctx ends.
+// pollHotReload syncs items with the caller slice every hotReloadInterval until ctx ends.
 func (f *finder) pollHotReload(ctx context.Context, inited <-chan struct{}, rv reflect.Value, items []string, itemFunc func(int) string, lock sync.Locker) {
+	defer f.restoreOnPanic()
 	select {
 	case <-inited:
 	case <-ctx.Done():
@@ -686,7 +771,7 @@ func (f *finder) pollHotReload(ctx context.Context, inited <-chan struct{}, rv r
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(30 * time.Millisecond):
+		case <-time.After(hotReloadInterval):
 			lock.Lock()
 			curr := rv.Len()
 			next, nextMatched, changed := syncHotReloadItems(items, prev, curr, itemFunc)
@@ -702,12 +787,21 @@ func (f *finder) pollHotReload(ctx context.Context, inited <-chan struct{}, rv r
 
 // runFilterLoop refilters and redraws on each request until ctx ends.
 func (f *finder) runFilterLoop(ctx context.Context) {
+	defer f.restoreOnPanic()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-f.eventCh:
+			// select picks randomly when both are ready.
+			if ctx.Err() != nil {
+				return
+			}
 			f.filter()
+			select {
+			case f.filterDone <- struct{}{}:
+			default:
+			}
 			f.draw(0)
 		}
 	}
@@ -719,7 +813,7 @@ func (f *finder) runKeyLoop(ctx context.Context) ([]int, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		f.draw(10 * time.Millisecond)
+		f.draw(keyDrawDelay)
 
 		err := f.readKey(ctx)
 		if f.syncUI {
@@ -737,6 +831,13 @@ func (f *finder) runKeyLoop(ctx context.Context) ([]int, error) {
 	}
 }
 
+// queryOutdated reports whether the matches belong to an older query.
+func (f *finder) queryOutdated() bool {
+	f.stateMu.RLock()
+	defer f.stateMu.RUnlock()
+	return string(f.state.input) != f.lastFilterInput
+}
+
 // close ends the session. It stops pending draws, then restores the terminal.
 // Taking stateMu waits for a draw already in progress to finish.
 func (f *finder) close() {
@@ -747,6 +848,37 @@ func (f *finder) close() {
 		f.drawTimer.Stop()
 	}
 	f.term.Fini()
+}
+
+// restoreOnPanic restores the terminal if the calling goroutine panics, then lets the panic go on.
+// It must be deferred directly.
+func (f *finder) restoreOnPanic() {
+	r := recover()
+	if r == nil {
+		return
+	}
+	// Holding stateMu stops all drawing. The wait is short because this goroutine may hold it already.
+	for deadline := time.Now().Add(panicLockWait); !f.stateMu.TryLock() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan struct{})
+	go func() {
+		// Fini blocks forever if tcell's event queues are full, so empty them first.
+		for open, end := true, time.After(panicDrainTime); open; {
+			select {
+			case _, open = <-f.termEventsChan:
+			case <-end:
+				open = false
+			}
+		}
+		f.term.Fini()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(panicRestoreWait):
+	}
+	panic(r)
 }
 
 func (f *finder) selectedIndices() ([]int, error) {

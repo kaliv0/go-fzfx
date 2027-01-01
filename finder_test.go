@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1267,6 +1269,288 @@ func TestRefilterRequestsDoNotBlockOnFullQueue(t *testing.T) {
 	}
 }
 
+// finiSignalTerm closes fini when the session restores the terminal.
+type finiSignalTerm struct {
+	*terminalMock
+	fini chan struct{}
+}
+
+func (t *finiSignalTerm) Fini() { close(t.fini) }
+
+// Each batch of events is sent from inside the filter callback, so a pass is running while the keys arrive.
+func TestFindMulti_keysDuringFilterPass(t *testing.T) {
+	t.Parallel()
+
+	press := func(k tcell.Key) tcell.Event { return tcell.NewEventKey(k, "", tcell.ModNone) }
+	typed := func(s string) tcell.Event { return tcell.NewEventKey(tcell.KeyRune, s, tcell.ModNone) }
+	pasteStart, pasteEnd := tcell.NewEventPaste(true), tcell.NewEventPaste(false)
+	enter, tab, esc := press(tcell.KeyEnter), press(tcell.KeyTab), press(tcell.KeyEsc)
+
+	cases := map[string]struct {
+		batches     [][]tcell.Event // one per filter pass
+		cancel      bool            // end the context after the first batch
+		wantEnd     bool            // the session ends while the first pass is running
+		want        []int
+		wantErr     error
+		wantQueries []string
+	}{
+		"esc drops the queued pass": {
+			batches: [][]tcell.Event{{typed("b"), esc}},
+			wantEnd: true, wantErr: ErrAbort, wantQueries: []string{"a"},
+		},
+		"enter without a change does not wait": {
+			batches: [][]tcell.Event{{enter}},
+			wantEnd: true, want: []int{2}, wantQueries: []string{"a"},
+		},
+		"enter after a change": {
+			batches: [][]tcell.Event{{typed("b"), enter}},
+			want:    []int{0}, wantQueries: []string{"a", "ab"},
+		},
+		"enter without a match": {
+			batches: [][]tcell.Event{{typed("z"), enter}},
+			wantErr: ErrAbort, wantQueries: []string{"a", "az"},
+		},
+		"ctrl-c while enter waits": {
+			batches: [][]tcell.Event{{typed("b"), enter, press(tcell.KeyCtrlC)}},
+			wantEnd: true, wantErr: ErrAbort, wantQueries: []string{"a"},
+		},
+		"ctrl-d while enter waits": {
+			batches: [][]tcell.Event{{typed("b"), enter, press(tcell.KeyCtrlD)}},
+			wantEnd: true, wantErr: ErrAbort, wantQueries: []string{"a"},
+		},
+		"esc while tab waits": {
+			batches: [][]tcell.Event{{typed("b"), tab, typed("c"), esc}},
+			wantEnd: true, wantErr: ErrAbort, wantQueries: []string{"a"},
+		},
+		"context ends while enter waits": {
+			batches: [][]tcell.Event{{typed("b"), enter}}, cancel: true,
+			wantEnd: true, wantErr: context.Canceled, wantQueries: []string{"a"},
+		},
+		"keys typed while tab waits": {
+			batches: [][]tcell.Event{{typed("b"), tab, typed("c"), tab, enter}},
+			want:    []int{0, 2}, wantQueries: []string{"a", "ab", "abc"},
+		},
+		"enter and tab in a paste do not wait": {
+			batches: [][]tcell.Event{{pasteStart, typed("b"), enter, tab, typed("c"), pasteEnd, enter}},
+			wantErr: ErrAbort, wantQueries: []string{"a", "ab c"},
+		},
+		"esc in a paste while tab waits": {
+			batches: [][]tcell.Event{{typed("b"), tab, pasteStart, esc, typed("c"), pasteEnd, enter}},
+			want:    []int{0}, wantQueries: []string{"a", "ab", "abc"},
+		},
+		"esc after a paste while tab waits": {
+			batches: [][]tcell.Event{{typed("b"), tab, pasteStart, typed("c"), pasteEnd, esc}},
+			wantEnd: true, wantErr: ErrAbort, wantQueries: []string{"a"},
+		},
+		"esc in a paste kept by an earlier wait": {
+			batches: [][]tcell.Event{{typed("b"), tab, typed("c"), tab, pasteStart}, {esc, pasteEnd, enter}},
+			want:    []int{0, 2}, wantQueries: []string{"a", "ab", "abc"},
+		},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, m := newMockedFinder()
+			term := &finiSignalTerm{terminalMock: m, fini: make(chan struct{})}
+			f.term = term
+			f.syncUI = false
+			// Unbuffered, so a sent event has been taken by the key loop.
+			events := make(chan tcell.Event)
+			f.termEventsChan = events
+			send := func(e tcell.Event) {
+				select {
+				case events <- e:
+				case <-term.fini:
+				}
+			}
+			go send(typed("a"))
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			returned, firstDone := make(chan struct{}), make(chan struct{})
+			var queries []string
+			var running atomic.Bool
+			onFilter := func(query string, _ int) {
+				if !running.CompareAndSwap(false, true) {
+					t.Error("callbacks overlap")
+				}
+				defer running.Store(false)
+				queries = append(queries, query)
+				if len(queries) > len(c.batches) {
+					return
+				}
+				for _, e := range c.batches[len(queries)-1] {
+					send(e)
+				}
+				if len(queries) > 1 {
+					return
+				}
+				defer close(firstDone)
+				if c.wantEnd {
+					if c.cancel {
+						cancel()
+					}
+					if !closedWithin(term.fini, 2*time.Second) {
+						t.Error("the session waited for the filter pass")
+					}
+					if closedWithin(returned, 50*time.Millisecond) {
+						t.Error("Find returned while the callback was running")
+					}
+					return
+				}
+				// Once this unused key is taken, the keys before it have been handled.
+				send(press(tcell.KeyF1))
+				select {
+				case <-term.fini:
+					t.Error("the session did not wait for the filter pass")
+				default:
+				}
+			}
+
+			items := []string{"ab", "ax", "abc"}
+			got, err := f.FindMulti(items, func(i int) string { return items[i] }, WithContext(ctx), WithOnFilter(onFilter))
+			close(returned)
+			if !closedWithin(firstDone, 5*time.Second) {
+				t.Fatal("the first filter pass did not finish")
+			}
+
+			if !errors.Is(err, c.wantErr) {
+				t.Errorf("FindMulti error = %v, want %v", err, c.wantErr)
+			}
+			if diff := cmp.Diff(c.want, got); diff != "" {
+				t.Errorf("picked items (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(c.wantQueries, queries); diff != "" {
+				t.Errorf("filtered queries (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestFind_waitsForHotReload(t *testing.T) {
+	t.Parallel()
+
+	f, term := newMockedFinder()
+	f.syncUI = false
+
+	var mu sync.RWMutex
+	items := []string{"a"}
+	started, returned := make(chan struct{}), make(chan struct{})
+	late := make(chan bool, 1)
+	go func() {
+		<-started
+		mu.Lock()
+		defer mu.Unlock()
+		items = append(items, "b")
+	}()
+	_, err := f.Find(&items, func(i int) string {
+		if i == 0 {
+			close(started)
+		} else {
+			term.injectKey(tcell.KeyEsc, "", tcell.ModNone)
+			late <- closedWithin(returned, 200*time.Millisecond)
+		}
+		return items[i]
+	}, WithHotReloadLock(mu.RLocker()))
+	close(returned)
+
+	if <-late {
+		t.Fatal("Find returned while itemFunc was running")
+	}
+	if !errors.Is(err, ErrAbort) {
+		t.Errorf("Find error = %v, want %v", err, ErrAbort)
+	}
+}
+
+// closedWithin reports whether ch is closed before d has passed.
+func closedWithin(ch <-chan struct{}, d time.Duration) bool {
+	select {
+	case <-ch:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+func TestEnterAndTabIgnoreUnfilteredNewItems(t *testing.T) {
+	t.Parallel()
+
+	opt := defaultOption
+	opt.query = "a"
+	opt.multi = true
+	f, term := initTestFinderTerm(t, []string{"ab", "ax"}, opt)
+	f.syncUI = false
+	items := []string{"ab", "ax", "a"}
+	f.updateItems(items, allMatchedFor(items))
+	term.injectKey(tcell.KeyTab, "", tcell.ModNone)
+	term.injectKey(tcell.KeyEnter, "", tcell.ModNone)
+
+	// No filter loop is running, so a wait could only end with the context.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, want := range []error{nil, errEntered} {
+		if err := f.readKey(ctx); !errors.Is(err, want) {
+			t.Fatalf("readKey error = %v, want %v", err, want)
+		}
+	}
+	if got, err := f.selectedIndices(); err != nil || !slices.Equal(got, []int{1}) {
+		t.Errorf("selectedIndices = %v, %v, want [1]", got, err)
+	}
+}
+
+func TestPasteRefiltersAfterResize(t *testing.T) {
+	t.Parallel()
+
+	typed := func(s string) tcell.Event { return tcell.NewEventKey(tcell.KeyRune, s, tcell.ModNone) }
+	cases := map[string]struct {
+		typed string // pasted after the resize
+		pass  bool   // a filter pass runs during the paste, as hot reload can request one
+		want  string
+	}{
+		"same length, other text":       {typed: "y", want: "世世y"},
+		"old text, list of the cut one": {typed: "世", pass: true, want: "世世世"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opt := defaultOption
+			opt.query = "世世世"
+			f, term := initTestFinderTerm(t, []string{"世世世", "世世y"}, opt)
+			read := func(e tcell.Event) {
+				t.Helper()
+				term.pushEvent(e)
+				if err := f.readKey(context.Background()); err != nil {
+					t.Fatalf("readKey: %v", err)
+				}
+			}
+
+			read(tcell.NewEventPaste(true))
+			term.setSize(8, 10)
+			read(tcell.NewEventResize(8, 10))
+			if got := string(f.state.input); got != "世世" {
+				t.Fatalf("input after the resize = %q, want %q", got, "世世")
+			}
+			if c.pass {
+				f.filter()
+			}
+			term.setSize(60, 10)
+			read(typed(c.typed))
+			read(tcell.NewEventPaste(false))
+
+			if got := string(f.state.input); got != c.want {
+				t.Fatalf("input = %q, want %q", got, c.want)
+			}
+			if got := len(f.eventCh); got != 1 {
+				t.Errorf("refilter signals = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestSliceValue(t *testing.T) {
 	t.Parallel()
 
@@ -1352,6 +1636,64 @@ func TestInitialQueryCursor(t *testing.T) {
 					t.Errorf("input = %q, want %q", got, k.want)
 				}
 			}
+		})
+	}
+}
+
+func TestPanicRestoresTerminal(t *testing.T) {
+	boom := func() { panic("boom") }
+	tests := map[string]struct {
+		opts []Option
+		run  func(f *finder)
+	}{
+		"start": {
+			opts: []Option{WithQuery("a"), WithOnFilter(func(string, int) { boom() })},
+		},
+		"filter loop": {
+			opts: []Option{WithOnFilter(func(string, int) { boom() })},
+			run: func(f *finder) {
+				f.requestRefilter()
+				f.runFilterLoop(t.Context())
+			},
+		},
+		"hot reload": {
+			run: func(f *finder) {
+				inited := make(chan struct{})
+				close(inited)
+				f.pollHotReload(t.Context(), inited, reflect.ValueOf([]string{"a"}), nil,
+					func(int) string { boom(); return "" }, &sync.Mutex{})
+			},
+		},
+		"preview, while holding stateMu": {
+			opts: []Option{WithPreviewWindow(func(int, int, int) string { boom(); return "" })},
+			run:  (*finder).paint,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			f, m := newMockedFinder()
+			f.syncUI = false
+			term := &finiTrackingTerm{terminalMock: m}
+			f.term = term
+			opt := defaultOption
+			for _, o := range tc.opts {
+				o(&opt)
+			}
+			defer func() {
+				if r := recover(); r != "boom" {
+					t.Errorf("recovered %v, want the original panic", r)
+				}
+				if !term.fini.Load() {
+					t.Error("terminal was not restored")
+				}
+				if f.stateMu.TryLock() {
+					t.Error("stateMu is free, so a draw could still run")
+				}
+			}()
+			if err := f.initFinder([]string{"a"}, makeMatched(1), opt); err != nil {
+				t.Fatal(err)
+			}
+			tc.run(f)
 		})
 	}
 }

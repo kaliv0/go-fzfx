@@ -9,6 +9,7 @@ For working on this repository itself, see `AGENTS.dev.md`.
 |--|--|
 | Module | `github.com/kaliv0/go-fzfx` |
 | Package import name | `fzfx` |
+| Architecture | [ARCHITECTURE.md](ARCHITECTURE.md): main flows, files, design rules, limits |
 | Docs | [README.md](README.md), [pkg.go.dev](https://pkg.go.dev/github.com/kaliv0/go-fzfx) |
 | Demos | [`example/track`](example/track), [`example/hotreload`](example/hotreload) |
 | Real app | [Homie](https://github.com/kaliv0/homie) |

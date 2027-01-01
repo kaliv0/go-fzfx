@@ -1,8 +1,6 @@
 package scoring
 
 import (
-	"fmt"
-	"os"
 	"sync"
 	"unicode"
 )
@@ -100,12 +98,6 @@ func smithWaterman(s1, s2 []rune) (int, [2]int) {
 		}
 	}
 
-	if isDebug() {
-		fmt.Printf("max score = %d (%d, %d)\n\n", maxScore, maxI, maxJ)
-		printMatrix(s1, s2, H)
-		printMatrix(s1, s2, D)
-	}
-
 	from, to := matchedRange(s1, s2, maxI, maxJ)
 
 	// We adjust scores by the weight per one rune.
@@ -158,34 +150,6 @@ func matchedRange(s1, s2 []rune, maxI, maxJ int) (from, to int) {
 		}
 	}
 	return from, to
-}
-
-// printMatrix dumps a score matrix for DEBUG output.
-func printMatrix(s1, s2 []rune, m []int32) {
-	n1, n2 := len(s1), len(s2)
-	stride := n2 + 1
-	fmt.Printf("%4c     ", '|')
-	for i := range n2 {
-		fmt.Printf("%3c ", s2[i])
-	}
-	fmt.Printf("\n-------------------------\n")
-
-	fmt.Print("   | ")
-	for i := 0; i <= n1; i++ {
-		if i != 0 {
-			fmt.Printf("%3c| ", s1[i-1])
-		}
-		base := i * stride
-		for j := 0; j <= n2; j++ {
-			fmt.Printf("%3d ", m[base+j])
-		}
-		fmt.Println()
-	}
-	fmt.Println()
-}
-
-func isDebug() bool {
-	return os.Getenv("DEBUG") != ""
 }
 
 var delimiterRunes = map[rune]any{

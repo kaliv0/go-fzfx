@@ -125,6 +125,7 @@ func WithBorderedLayout() Option {
 // For WithPreviewWindow, take the caller RLock only inside the preview callback.
 // Growth reuses prior item strings. Shrink rebuilds. Same-length in-place edits are not observed.
 // Hold the hot-reload lock only for short slice snapshots, and release it before filter and UI work continue.
+// Do not hold the lock while waiting for Find to return. Find waits for a running snapshot, which needs the lock.
 // WithOnFilter and WithOnCursor run after finder locks are released. Preview runs under the finder UI lock.
 func WithHotReloadLock(lock sync.Locker) Option {
 	return func(o *opt) {
@@ -229,6 +230,7 @@ func WithPreselected(f func(i int) bool) Option {
 // f runs after finder locks are released.
 // f must not take finder locks, must not block, must not do IO, and must not re-enter Find or FindMulti.
 // A non-blocking send on a buffered channel is safe.
+// f is not called after Find returns. Find waits for a running call, so a blocking f would hang it.
 // See WithHotReloadLock for lock rules with hot reload.
 func WithOnFilter(f func(query string, matchCount int)) Option {
 	return func(o *opt) {

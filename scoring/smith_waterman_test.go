@@ -2,22 +2,11 @@ package scoring
 
 import (
 	"fmt"
-	"os"
 	"testing"
 )
 
 func Test_smithWaterman(t *testing.T) {
 	t.Parallel()
-
-	old := os.Getenv("DEBUG")
-	if err := os.Setenv("DEBUG", "true"); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Setenv("DEBUG", old); err != nil {
-			t.Errorf("restore DEBUG: %v", err)
-		}
-	}()
 
 	cases := []struct {
 		s1, s2        string
