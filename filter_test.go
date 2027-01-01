@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1523,5 +1524,31 @@ func TestSyncHotReloadItems_concurrentWithFilter(t *testing.T) {
 	want := matching.FindAll("ap", items, matchOptsFrom(opt)...)
 	if diff := cmp.Diff(want, got, matchedCmpOpts()); diff != "" {
 		t.Fatalf("after concurrent hot-reload sync matched != full (-want +got):\n%s", diff)
+	}
+}
+
+func TestUpdateItems_preselectsOnlyNewItems(t *testing.T) {
+	f, _ := newMockedFinder()
+	opt := defaultOption
+	opt.multi = true
+	opt.preselected = func(i int) bool { return i != 1 }
+	if err := f.initFinder([]string{"a", "b"}, makeMatched(2), opt); err != nil {
+		t.Fatal(err)
+	}
+	f.toggleSelectionLocked() // deselects a
+
+	for _, step := range []struct {
+		name  string
+		items []string
+		want  []int
+	}{
+		{"new items", []string{"a", "b", "c", "d"}, []int{2, 3}},
+		{"fewer items", []string{"a", "b", "c"}, []int{2}},
+		{"item added again", []string{"a", "b", "c", "d"}, []int{2, 3}},
+	} {
+		f.updateItems(step.items, makeMatched(len(step.items)))
+		if got := slices.Sorted(maps.Keys(f.state.selection)); !slices.Equal(got, step.want) {
+			t.Errorf("%s: selected %v, want %v", step.name, got, step.want)
+		}
 	}
 }

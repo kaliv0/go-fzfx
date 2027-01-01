@@ -141,7 +141,7 @@ When both are needed, `stateMu` is taken first. This happens in the preview call
 |---|---|---|
 | `itemFunc` | on the caller's goroutine, and on the hot reload one. Under the caller's lock with hot reload | no, it is already locked |
 | Preview | while drawing, under `stateMu` | yes |
-| `WithPreselected` | at the start, after a filter pass in `Find`, for all unselected items in `FindMulti` after hot reload. Partly under `stateMu` | yes, for a short time |
+| `WithPreselected` | at the start, after a filter pass in `Find`, for new items in `FindMulti`. Partly under `stateMu` | yes, for a short time |
 | `WithOnFilter` | after each stored filter pass, without finder locks. Never twice at the same time | yes, for a short time |
 | `WithOnCursor` | after each arrow or page key, also if the cursor could not move, without finder locks | yes, for a short time |
 
@@ -229,7 +229,7 @@ With `WithHotReloadLock`, `pollHotReload` compares the length of the caller's sl
 | shorter | all labels are read again |
 | as long as before | nothing happens |
 
-The caller's lock is held only for this step. `updateItems` then takes over the new labels, removes matches and selections that no longer exist, and requests a filter pass. In `FindMulti` it also applies `WithPreselected` to all items that are not selected.
+The caller's lock is held only for this step. `updateItems` then takes over the new labels, removes matches and selections that no longer exist, and requests a filter pass. In `FindMulti` it also applies `WithPreselected` to the new items.
 
 Labels are never changed in place. Each change creates a new slice, so that a filter pass that is running can keep reading the old one.
 
@@ -295,5 +295,4 @@ Check these before changing the code they concern.
 - **Enter and Tab wait for the filter pass of the current query.** You normally do not notice it. With very long items, or a list of around 100,000 items that keeps growing, it can take seconds. Cancel keys still work.
 - **Hot reload sees only the length.** Items changed in place are not noticed, and neither is a slice that got shorter and longer again within 30 ms.
 - **After items were removed, the selection follows the index**, not the item that was selected.
-- **Deselected items can come back.** In `FindMulti`, an item from `WithPreselected` that the user has deselected is selected again when hot reload finds a change.
 - **A slow preview blocks the finder**, as it runs while drawing.

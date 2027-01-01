@@ -10,19 +10,17 @@ import (
 
 func (f *finder) updateItems(items []string, allMatched []matching.Matched) {
 	f.stateMu.Lock()
-	f.state.items = items
-	f.state.allMatched = allMatched
-
-	// Apply preselection to any new items
+	// Apply preselection to new items only, so that deselected ones stay deselected.
 	if f.opt.multi {
-		for i := range items {
-			// Check if this item is not already in the selection and should be preselected
-			if _, exists := f.state.selection[i]; !exists && f.opt.preselected(i) {
+		for i := len(f.state.items); i < len(items); i++ {
+			if f.opt.preselected(i) {
 				f.state.selection[i] = f.state.selectionIdx
 				f.state.selectionIdx++
 			}
 		}
 	}
+	f.state.items = items
+	f.state.allMatched = allMatched
 
 	n := len(items)
 	// Clamp so append-only refilter will not treat a pruned prefix as fully scored past n.
